@@ -73,6 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p = add("delete")
     p.add_argument("names", nargs="+", metavar="name", help="one or more profile names")
+    p = add("rename")
+    p.add_argument("name", help="existing profile name")
+    p.add_argument("new_name", help="new profile name")
+    p = add("duplicate")
+    p.add_argument("name", help="profile name to duplicate")
+    p.add_argument("new_name", nargs="?", help="copy name (default: <name>_copy)")
     add("alias")
     return parser
 

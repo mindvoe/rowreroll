@@ -25,6 +25,7 @@ from .database import (
     import_bundle,
     is_windows,
     probe_root,
+    profile_path,
     prune_regen_profiles,
     resolve_download_dir,
     save_profile,
@@ -331,6 +332,60 @@ def cmd_delete(args: Namespace) -> int:
     return 0 if deleted == len(args.names) else 1
 
 
+def _load_profile_or_raise(name: str):
+    prof = DB.load(name)
+    if prof is None:
+        raise DatabaseError(f"Profile not found: {name!r} (run 'list' to see available profiles)")
+    return prof
+
+
+def _free_copy_name(name: str) -> str:
+    """First free ``<name>_copy`` / ``<name>_copy2`` … name (validates charset)."""
+    candidate = validate_profile_name(f"{name}_copy")
+    if not profile_path(candidate).is_file():
+        return candidate
+    for n in range(2, 1000):
+        candidate = validate_profile_name(f"{name}_copy{n}")
+        if not profile_path(candidate).is_file():
+            return candidate
+    raise DatabaseError(f"Could not find a free copy name for {name!r}")
+
+
+def cmd_rename(args: Namespace) -> int:
+    """Rename a saved profile (settings and created timestamp are preserved)."""
+    old = validate_profile_name(str(args.name).strip())
+    new = validate_profile_name(str(args.new_name).strip())
+    if old == new:
+        raise DatabaseError(f"Profile is already named {old!r}")
+    prof = _load_profile_or_raise(old)
+    if profile_path(new).is_file():
+        raise DatabaseError(f"Profile {new!r} already exists (delete it first, or use 'duplicate')")
+    data = prof.to_dict()
+    data["name"] = new
+    path = save_profile(data)
+    if not DB.delete(old):
+        console.print(f"[{YELLOW}]▌[/] Renamed copy saved to {path}, but the old profile could not be removed")
+        return 1
+    console.print(f"[{GREEN}]▌[/] Renamed: {old} -> {new} ({path})")
+    return 0
+
+
+def cmd_duplicate(args: Namespace) -> int:
+    """Duplicate a saved profile under a new name (default: ``<name>_copy``)."""
+    old = validate_profile_name(str(args.name).strip())
+    prof = _load_profile_or_raise(old)
+    new = validate_profile_name(str(args.new_name).strip()) if getattr(args, "new_name", None) else _free_copy_name(old)
+    if new == old:
+        raise DatabaseError(f"Duplicate name must differ from {old!r}")
+    if profile_path(new).is_file():
+        raise DatabaseError(f"Profile {new!r} already exists (choose another name)")
+    data = prof.to_dict()
+    data["name"] = new
+    path = save_profile(data)
+    console.print(f"[{GREEN}]▌[/] Duplicated: {old} -> {new} ({path})")
+    return 0
+
+
 #: Copy-paste block for Termux ~/.bashrc. Uses $HOME/rowreroll by default; if the
 #: project lives elsewhere in Termux, change that one path (or use $PWD, see
 #: the dynamic variant printed by `cmd_alias` docs). PYTHONPATH makes `xpl`
@@ -387,5 +442,7 @@ COMMANDS: dict[str, tuple] = {
     "import": (cmd_import, "Import a profile from a JSON file"),
     "import-bundle": (cmd_import_bundle, "Restore profiles from a bundle file"),
     "delete": (cmd_delete, "Delete profile(s)"),
+    "rename": (cmd_rename, "Rename a saved profile"),
+    "duplicate": (cmd_duplicate, "Duplicate a saved profile"),
     "alias": (cmd_alias, "Print bashrc aliases"),
 }

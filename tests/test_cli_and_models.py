@@ -146,5 +146,70 @@ class TestRegenPruneHook(unittest.TestCase):
         prune_mock.assert_called_once_with()
 
 
+class TestRenameDuplicate(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from xpl_manager import database as dbmod
+        from xpl_manager.generators import generate_profile
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self._old_dir = dbmod.PROFILES_DIR
+        dbmod.PROFILES_DIR = Path(self._tmp.name)
+        self.addCleanup(setattr, dbmod, "PROFILES_DIR", self._old_dir)
+        self._save = dbmod.save_profile
+        self._generate = generate_profile
+        self._dbmod = dbmod
+
+    def _make(self, name):
+        prof = self._generate(name=name)
+        self._save(prof)
+        return prof
+
+    def test_rename_moves_profile_preserving_settings_and_created(self):
+        orig = self._make("old_name")
+        self.assertEqual(commands.cmd_rename(Namespace(name="old_name", new_name="new_name")), 0)
+        self.assertIsNone(self._dbmod.DB.load("old_name"))
+        renamed = self._dbmod.DB.load("new_name")
+        self.assertIsNotNone(renamed)
+        self.assertEqual(renamed.settings, orig["settings"])
+        self.assertEqual(renamed.created, orig["created"])
+
+    def test_rename_conflict_and_missing_raise(self):
+        self._make("alpha")
+        self._make("beta")
+        with self.assertRaises(DatabaseError):
+            commands.cmd_rename(Namespace(name="alpha", new_name="beta"))
+        with self.assertRaises(DatabaseError):
+            commands.cmd_rename(Namespace(name="missing", new_name="gamma"))
+        with self.assertRaises(DatabaseError):
+            commands.cmd_rename(Namespace(name="alpha", new_name="alpha"))
+
+    def test_duplicate_default_name_and_suffix_progression(self):
+        orig = self._make("base")
+        self.assertEqual(commands.cmd_duplicate(Namespace(name="base", new_name=None)), 0)
+        self.assertIsNotNone(self._dbmod.DB.load("base"))
+        dup = self._dbmod.DB.load("base_copy")
+        self.assertIsNotNone(dup)
+        self.assertEqual(dup.settings, orig["settings"])
+        self.assertEqual(commands.cmd_duplicate(Namespace(name="base", new_name=None)), 0)
+        self.assertIsNotNone(self._dbmod.DB.load("base_copy2"))
+
+    def test_duplicate_explicit_name_and_conflict(self):
+        self._make("base")
+        self.assertEqual(commands.cmd_duplicate(Namespace(name="base", new_name="second")), 0)
+        with self.assertRaises(DatabaseError):
+            commands.cmd_duplicate(Namespace(name="base", new_name="second"))
+
+    def test_parser_rename_duplicate(self):
+        parser = build_parser()
+        args = parser.parse_args(["rename", "a", "b"])
+        self.assertEqual((args.command, args.name, args.new_name), ("rename", "a", "b"))
+        args = parser.parse_args(["duplicate", "a"])
+        self.assertEqual((args.command, args.name, args.new_name), ("duplicate", "a", None))
+
+
 if __name__ == "__main__":
     unittest.main()
