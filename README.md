@@ -90,7 +90,7 @@ this snippet.)
 Interactive menu — just run `xpl`:
 
 ```text
-▌ RowRoll  v2.5.1
+▌ RowRoll  v2.5.2
   Targets: website, aos  |  Profiles: 5  |  Active: regen_20261215_203041
 
   1  List & Apply Profile

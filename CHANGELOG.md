@@ -5,6 +5,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.2] - 2026-12-16
+
+### Fixed
+
+- **`install.sh` pkg retry**: a failed `pkg install` (stale indexes /
+  rotated mirrors on older Termux bootstraps) now triggers one
+  `pkg update -y` + retry instead of aborting the install.
+- **`xpl doctor` root-probe failure now names the resolved `su` path**,
+  making wrong-binary setups (busybox applet vs root-manager su)
+  self-diagnosing during root-solution spot-checks.
+
 ### Changed
 
 - `DEVELOPMENT_DIARY.md`: P1 batch (v2.5.0) device-verified over SSH;
