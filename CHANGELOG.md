@@ -5,8 +5,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.3] - 2026-12-16
+
+### Fixed
+
+- **`apply` failure no longer leaves XPL stopped**: when the DB write
+  raises after game/XPL were stopped and caches cleared, the workflow
+  now reloads XPL best-effort before propagating the original error
+  (pre-apply auto-snapshot remains the rollback path).
+- **`install.sh` preserves a symlinked `~/.bashrc`** (dotfiles setups):
+  the alias-block filter now writes through the symlink instead of
+  replacing it via `mv` (which also reset permissions to 0600).
+
 ### Changed
 
+- CI actions bumped to `actions/checkout@v7` / `actions/setup-python@v7`
+  (drops deprecated Node 20 runtime annotations).
 - `DEVELOPMENT_DIARY.md`: fresh-Python install path and the
   backup→regen→restore apply round-trip now device-verified over SSH
   (v2.5.2); remaining open items are hardware-bound (APatch/KernelSU,

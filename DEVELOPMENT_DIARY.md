@@ -209,8 +209,8 @@ its lessons were absorbed.
 
 | Item | Status |
 |---|---|
-| Version | **2.5.2** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`, `v2.4.2`, `v2.4.3`, `v2.4.4`, `v2.5.0`, `v2.5.1`, `v2.5.2`) |
-| Tests | 114 unit tests, all passing locally and in CI (8-job matrix + install-smoke green) |
+| Version | **2.5.3** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`, `v2.4.2`, `v2.4.3`, `v2.4.4`, `v2.5.0`, `v2.5.1`, `v2.5.2`, `v2.5.3`) |
+| Tests | 119 unit tests, all passing locally and in CI (8-job matrix + install-smoke green) |
 | Device-tested | Android 12 + Magisk (Termux): regen/apply/bundle/import/multi-package; fresh-clone `install.sh` end-to-end (2026-12-16, Python 3.14) |
 | Auto-detection | DB path (newest `xplex-*/xlua.db`), game variants (`.website`/`.aos`) |
 | Safety nets | Auto-snapshot before apply (keep 5), bundle export to Download, scoped cache clearing |
