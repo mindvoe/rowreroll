@@ -5,11 +5,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.4] - 2026-12-16
+
+### Fixed
+
+- **`xpl doctor` root check now probes actual root** (`su -c id`, uid=0
+  required) instead of only checking that the `su` binary exists and
+  overclaiming "root available". Present-but-ungranted `su`
+  (APatch/KernelSU/denied Magisk) now fails doctor truthfully, and the
+  probe prints the SELinux context (e.g. `u:r:magisk:s0`) so the root
+  solution is identifiable at a glance.
+- **Build warning on every install removed**: `pyproject.toml` license
+  metadata switched from the deprecated TOML table to the SPDX string
+  (PEP 639, setuptools>=77), eliminating the `BuildBackendWarning`
+  observed during the on-device Termux install.
+
 ### Changed
 
 - `DEVELOPMENT_DIARY.md`: P0 fresh-clone install validation now also
   verified on the Android 12 + Magisk device/Termux over SSH (clean clone
-  of v2.4.3, `install.sh` end-to-end, `xpl doctor` all checks passed).
+  of v2.4.3, `install.sh` end-to-end, `xpl doctor` all checks passed);
+  Termux `sshd` auto-start (localhost-only) documented as device setup.
 
 ## [2.4.3] - 2026-12-15
 

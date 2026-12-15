@@ -209,8 +209,8 @@ its lessons were absorbed.
 
 | Item | Status |
 |---|---|
-| Version | **2.4.3** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`, `v2.4.2`, `v2.4.3`) |
-| Tests | 88 unit tests, all passing locally and in CI (8-job matrix + install-smoke green) |
+| Version | **2.4.4** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`, `v2.4.2`, `v2.4.3`, `v2.4.4`) |
+| Tests | 93 unit tests, all passing locally and in CI (8-job matrix + install-smoke green) |
 | Device-tested | Android 12 + Magisk (Termux): regen/apply/bundle/import/multi-package; fresh-clone `install.sh` end-to-end (2026-12-16, Python 3.14) |
 | Auto-detection | DB path (newest `xplex-*/xlua.db`), game variants (`.website`/`.aos`) |
 | Safety nets | Auto-snapshot before apply (keep 5), bundle export to Download, scoped cache clearing |
@@ -394,3 +394,42 @@ One setuptools deprecation warning was observed during the on-device
 build (`project.license` as a TOML table deprecated; removal planned by
 setuptools in 2027) — cosmetic today, worth a one-line `pyproject.toml`
 modernization in a future patch.
+
+## Addendum — 2026-12-16 (robustness pass from device findings, → v2.4.4)
+
+Acting on the two practical notes that followed the device validation —
+one accepted with a security amendment, one honestly still open:
+
+- **Termux `sshd` auto-start (device setup, not shipped code).** The
+  suggestion to add `pgrep -x sshd || sshd` to the device's `~/.bashrc`
+  was adopted *for this testing device* with one hardening change:
+  `sshd -o ListenAddress=127.0.0.1`. Agent access arrives via adb
+  port-forward (device-localhost), so there is no reason to bind
+  `0.0.0.0` and expose SSH to whatever LAN the phone joins. Verified by
+  killing sshd and opening a new interactive shell: `.bashrc` restarted
+  it, listener confirmed as `127.0.0.1:8022` only. The same line was
+  deliberately **not** added to `install.sh`: enabling an SSH server by
+  default on every user's phone is a security posture decision no
+  installer should make silently. Remove the two comment lines + the
+  command from `~/.bashrc` (backup at `~/.bashrc.bak-before-sshd-autostart`)
+  to disable.
+- **`xpl doctor` root check was overclaiming.** It reported "su found
+  (root available)" from `shutil.which("su")` alone. An APatch/KernelSU
+  device (or denied Magisk grant) with the binary present would pass
+  that line and fail obscurely later — useless for the P0 root-solution
+  spot-check doctor is supposed to serve. Doctor now probes
+  `su -c id` (uid=0 required, 15s timeout for grant prompts) and prints
+  the SELinux context (`u:r:magisk:s0` here), making the root solution
+  identifiable at a glance. Audit of the remaining shell steps showed
+  they are root-solution independent: `su -c` is universal, and `am` /
+  `pkill` / `find -delete` are Android-toybox level — the last verified
+  directly on device via `su` (no-op `find -delete` probe, exit 0).
+- **setuptools license warning fixed** as noted above: SPDX string +
+  `setuptools>=77`; on-device rebuild after this patch is the acceptance
+  test (warning gone).
+- **APatch/Kitsune spot-check remains genuinely open.** Only a Magisk
+  device is available in this environment; no amount of diligence here
+  substitutes for one `xpl doctor` run on APatch/KernelSU. The doctor
+  changes above reduce that future check to: install, run
+  `xpl doctor`, confirm the root probe line + DB readability — the
+  checklist itself is unchanged.
