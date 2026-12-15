@@ -191,9 +191,10 @@ def cmd_doctor(args: Namespace) -> int:
     if is_windows():
         warn("Windows dev mode (no su; local DB file backend)")
     elif shutil.which("su"):
+        su_path = shutil.which("su")
         root_id = probe_root()
         if root_id is None:
-            fail("su found but root probe failed — grant root to Termux in your root manager")
+            fail(f"su found at {su_path} but root probe failed — grant root to Termux in your root manager")
         else:
             context = root_id.split("context=", 1)[-1].strip() if "context=" in root_id else ""
             ok(f"su root probe passed ({context})" if context else "su root probe passed")
