@@ -5,6 +5,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-16
+
+### Fixed
+
+- **`install.sh` .bashrc cleanup no longer depends on `awk`**: Termux'
+  awk binary crashes with stack corruption on some builds (including
+  `--version`), which silently broke stale-alias removal after a
+  successful pip install on device. The filter is now pure bash
+  (CRLF-tolerant), with a regression test asserting no awk invocation.
+
 ## [2.5.0] - 2026-12-16
 
 ### Added
