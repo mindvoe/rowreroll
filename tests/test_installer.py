@@ -43,6 +43,11 @@ class TestInstallerStatic(unittest.TestCase):
     def test_install_sh_is_lf_only(self):
         self.assertNotIn(b"\r\n", INSTALL_SH.read_bytes())
 
+    def test_no_mv_over_bashrc(self):
+        # mv would replace a symlinked ~/.bashrc (dotfiles) with a regular
+        # file and reset its permissions; the filter must write through.
+        self.assertNotIn('mv "$tmp" "$BASHRC"', INSTALL_TEXT)
+
     def test_pkg_update_retry_present(self):
         self.assertIn("pkg update -y", INSTALL_TEXT)
 
@@ -190,6 +195,21 @@ class TestInstallerBehaviour(unittest.TestCase):
         # With the fake python still failing, install degrades to the alias
         # fallback instead of dying under `set -e`.
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_bashrc_symlink_preserved_on_removal(self):
+        target = self.home / "real-bashrc"
+        target.write_text(
+            '# >>> RowRoll >>>\nexport XPL_HOME="/old"\nalias xpl=\'x\'\n# <<< RowRoll <<<\nkeep-me\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        self.bashrc.symlink_to(target)
+        result = self.run_installer(FAKE_PIP_RESULT="ok")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.bashrc.is_symlink(), ".bashrc symlink must survive block removal")
+        content = target.read_text(encoding="utf-8")
+        self.assertIn("keep-me", content)
+        self.assertNotIn("alias xpl=", content)
 
     def test_pkg_install_retries_after_update(self):
         result = self.run_installer(

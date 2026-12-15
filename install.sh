@@ -50,7 +50,11 @@ remove_bashrc_block() {
         printf '%s\n' "$line"
     done < "$BASHRC" > "$tmp" || { rm -f "$tmp"; return 1; }
     cp "$BASHRC" "$BASHRC.rowroll-bak" 2>/dev/null || true
-    mv "$tmp" "$BASHRC" || { rm -f "$tmp"; return 1; }
+    # Write through (not mv) so a symlinked ~/.bashrc (dotfiles setups)
+    # stays a symlink and keeps its inode/permissions; the .rowroll-bak
+    # copy above covers a failure mid-write.
+    cat "$tmp" > "$BASHRC" || { rm -f "$tmp"; return 1; }
+    rm -f "$tmp"
 }
 
 # --- Shared storage permission (only needed for Download bundle exports) ---
