@@ -47,7 +47,7 @@ PROFILES_DIR: Final[Path] = Path(os.environ.get("XPL_PROFILES_DIR", "") or (Path
 AUTO_SNAPSHOT_KEEP: Final[int] = 5
 
 # Version info
-VERSION: Final[str] = "2.4.2"
+VERSION: Final[str] = "2.4.3"
 APP_NAME: Final[str] = "RowRoll"
 
 # Shell paths

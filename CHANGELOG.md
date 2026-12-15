@@ -5,6 +5,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.3] - 2026-12-15
+
+### Fixed
+
+- Installer behavioural tests no longer run (and fail) on Windows CI,
+  where `bash` resolves to the WSL stub with no installed distribution.
+  The harness targets real POSIX bash: Linux CI runs it, Termux runs it
+  on device. No runtime behaviour change vs 2.4.2 (which was tagged
+  before this CI-only defect was caught).
+
 ## [2.4.2] - 2026-12-15
 
 ### Added

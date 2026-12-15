@@ -209,7 +209,7 @@ its lessons were absorbed.
 
 | Item | Status |
 |---|---|
-| Version | **2.4.2** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`, `v2.4.2`; releases for the last two+) |
+| Version | **2.4.3** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`, `v2.4.2`, `v2.4.3`) |
 | Tests | 88 unit tests, all passing locally and in CI (8-job matrix + install-smoke green) |
 | Device-tested | Android 12 + Magisk (Termux): regen/apply/bundle/import/multi-package |
 | Auto-detection | DB path (newest `xplex-*/xlua.db`), game variants (`.website`/`.aos`) |
@@ -301,7 +301,7 @@ gh release create vX.Y.Z --generate-notes
 - Development continues in a fresh chat session from this diary as the
   handoff document; next work starts at P0 in the roadmap above.
 
-## Addendum — 2026-12-15 (P0: fresh-clone install validation, → v2.4.2)
+## Addendum — 2026-12-15 (P0: fresh-clone install validation, → v2.4.2/v2.4.3)
 
 `install.sh` was finally *executed* end-to-end instead of only
 syntax-checked (`bash -n`). CI cannot be Termux, so the validation ran in
@@ -338,6 +338,15 @@ two layers, plus one honest caveat:
    after two runs and that the resulting alias really runs. Behavioural
    twins of these checks live in `tests/test_installer.py` (88 tests
    total, 83 run + 5 bash-only on Windows dev machines).
+
+First CI run on the `v2.4.2` push was instructive: `install-smoke` and all
+four Ubuntu jobs went green on the first try (9s for the smoke job), but
+the Windows jobs failed — not on app code, but because `bash` on
+`windows-latest` resolves to the WSL stub ("no installed distributions"),
+which `shutil.which("bash")` happily finds. The behavioural installer
+tests are now gated to non-Windows platforms (real POSIX bash: Linux CI,
+Termux). Rather than force-moving the published `v2.4.2` tag, the fix
+shipped as patch **v2.4.3** (test-only; no runtime change).
 
 **Caveat, deliberately not papered over:** the harness proves script
 *logic* (control flow, .bashrc surgery, clean-clone pip path) but not the
