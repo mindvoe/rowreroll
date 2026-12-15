@@ -5,6 +5,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `DEVELOPMENT_DIARY.md`: fresh-Python install path and the
+  backup→regen→restore apply round-trip now device-verified over SSH
+  (v2.5.2); remaining open items are hardware-bound (APatch/KernelSU,
+  `.aos` variant) or deferred features (BI toggle, screenshot).
+
 ## [2.5.2] - 2026-12-16
 
 ### Fixed

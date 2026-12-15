@@ -462,3 +462,36 @@ open items are unchanged: APatch/KernelSU physical spot-check (needs
 such a device), BI-language toggle (P2, deferred), and a truly fresh
 Termux without Python (pkg branch still stub-tested only; an emulator
 snapshot reset would cover it).
+
+## Addendum — 2026-12-16 (fresh-Python + apply/bundle device tests, → v2.5.2)
+
+Two more hardening fixes landed in **v2.5.2**: `install.sh` retries
+`pkg install` once after `pkg update -y` (stale indexes on older
+bootstraps previously aborted the install), and `xpl doctor`'s
+root-probe failure now names the resolved `su` path (wrong-binary
+diagnosis for the root-solution spot-check). The audit for
+Magisk-specific assumptions found none in code — only comments; every
+root step goes through generic `su -c` plus Android system tools.
+
+The last stub-only path is now device-verified: Python itself was
+removed from the test environment (`apt-get remove python python-pip`,
+simulated first — the 9-package cascade through tk/glib was enumerated
+beforehand and fully restored by the reinstall), and `bash install.sh`
+then exercised the genuine fresh-Termux branch: pkg download of
+Python 3.14 + pip, editable install, verify. Package diff before/after
+showed only python-pip's automatic→manual flag change. In the same
+session the destructive-path gap closed safely: backup → `xpl regen`
+(identity Pixel 8 → Pixel 9 Pro through the full stop/clear/write/
+reload workflow) → apply the backup back (Pixel 8 restored; the
+restore snapshot was auto-detected as `[ACTIVE]`, confirming exact
+key-field equality) → bundle export/import round-trip via shared
+Download. Test profiles and artifacts were cleaned up afterwards;
+the device ends exactly as it started (0 profiles, original identity,
+doctor green).
+
+Genuinely remaining, by category: **hardware-bound** — APatch/KernelSU
+spot-check (doctor is ready for it) and the `.aos` variant (not
+installed on this device); **deferred features, not robustness gaps**
+— BI-language toggle and README screenshot/recording. Everything else
+in the P0/P1 scope has now been executed on the target environment,
+not merely simulated.
