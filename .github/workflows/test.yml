@@ -26,3 +26,62 @@ jobs:
         run: bash -n install.sh
       - name: Run tests
         run: python -m unittest discover -s tests -v
+
+  install-smoke:
+    # Roadmap P0: actually EXECUTE install.sh end-to-end from a clean clone,
+    # not just `bash -n`. Ubuntu stands in for a fresh Termux: no `pkg`
+    # (python3+pip preinstalled instead), no ~/storage, fresh $HOME, and a
+    # pre-seeded stale .bashrc alias that must not survive a pip install.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Clean-clone pip install produces a working xpl
+        shell: bash
+        run: |
+          set -euo pipefail
+          FAKE_HOME="$RUNNER_TEMP/fakehome"
+          CLONE="$RUNNER_TEMP/rowroll-clone"
+          mkdir -p "$FAKE_HOME"
+          cat > "$FAKE_HOME/.bashrc" <<'EOF'
+          # RowRoll
+          export XPL_HOME="/nonexistent/old-clone"
+          alias xpl='PYTHONPATH="$XPL_HOME" python3 -m xpl_manager'
+          EOF
+          git clone --quiet "$GITHUB_WORKSPACE" "$CLONE"
+          cd "$CLONE"
+          env HOME="$FAKE_HOME" PATH="$PATH" bash install.sh
+          test "$(grep -c 'alias xpl=' "$FAKE_HOME/.bashrc" || true)" = "0"
+          # `xpl` must work from any directory, in a new shell, with no
+          # alias and no PYTHONPATH inherited from the install step.
+          cd "$RUNNER_TEMP"
+          env -i HOME="$FAKE_HOME" PATH="$PATH" XPL_PROFILES_DIR="$RUNNER_TEMP/profiles" xpl --help > /dev/null
+          env -i HOME="$FAKE_HOME" PATH="$PATH" XPL_PROFILES_DIR="$RUNNER_TEMP/profiles" xpl devices > /dev/null
+          env -i HOME="$FAKE_HOME" PATH="$PATH" XPL_PROFILES_DIR="$RUNNER_TEMP/profiles" xpl gen > /dev/null
+          ls "$RUNNER_TEMP"/profiles/*.json > /dev/null
+          echo "clean-clone pip install OK"
+      - name: Fallback alias path (simulated pip failure) is idempotent
+        shell: bash
+        run: |
+          set -euo pipefail
+          REAL_PYTHON3="$(command -v python3)"
+          SHIM_BIN="$RUNNER_TEMP/shimbin"
+          FALLBACK_HOME="$RUNNER_TEMP/fallbackhome"
+          mkdir -p "$SHIM_BIN" "$FALLBACK_HOME/storage"
+          cat > "$SHIM_BIN/python3" <<EOF
+          #!/bin/sh
+          case "\$*" in
+            *"-m pip install"*"-e "*) echo "shim: simulated editable-install failure" >&2; exit 1 ;;
+          esac
+          exec "$REAL_PYTHON3" "\$@"
+          EOF
+          chmod +x "$SHIM_BIN/python3"
+          cd "$RUNNER_TEMP/rowroll-clone"
+          env HOME="$FALLBACK_HOME" PATH="$SHIM_BIN:$PATH" bash install.sh
+          env HOME="$FALLBACK_HOME" PATH="$SHIM_BIN:$PATH" bash install.sh
+          test "$(grep -c '^# >>> RowRoll >>>' "$FALLBACK_HOME/.bashrc")" = "1"
+          test "$(grep -c 'alias xpl=' "$FALLBACK_HOME/.bashrc")" = "1"
+          env HOME="$FALLBACK_HOME" PATH="$SHIM_BIN:$PATH" bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"; xpl --help > /dev/null'
+          echo "fallback alias install OK"
