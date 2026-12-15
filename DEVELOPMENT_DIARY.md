@@ -211,7 +211,7 @@ its lessons were absorbed.
 |---|---|
 | Version | **2.4.3** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`, `v2.4.2`, `v2.4.3`) |
 | Tests | 88 unit tests, all passing locally and in CI (8-job matrix + install-smoke green) |
-| Device-tested | Android 12 + Magisk (Termux): regen/apply/bundle/import/multi-package |
+| Device-tested | Android 12 + Magisk (Termux): regen/apply/bundle/import/multi-package; fresh-clone `install.sh` end-to-end (2026-12-16, Python 3.14) |
 | Auto-detection | DB path (newest `xplex-*/xlua.db`), game variants (`.website`/`.aos`) |
 | Safety nets | Auto-snapshot before apply (keep 5), bundle export to Download, scoped cache clearing |
 | Repo | https://github.com/mindvoe/rowreroll — public, MIT, CI badge-able |
@@ -355,3 +355,42 @@ Termux folder, `bash install.sh`, new session, `xpl doctor` — still needs
 one run on the Android 12 + Magisk device (and ideally the APatch/Kitsune
 spot-check from the same P0 bullet). Everything CI and the harness can
 catch is now caught before a human has to find it on the phone.
+
+## Addendum — 2026-12-16 (P0 device half: closed)
+
+Sooner than expected: the device became reachable over SSH (Termux
+`sshd` on port 8022 via adb forward `tcp:8022`, key auth), and the
+physical-device half of P0 ran for real against the Android 12 + Magisk
+environment (SM-A536E, Python 3.14.10, pip 26.3.1 — the newest Termux
+Python, which the off-device work had never exercised):
+
+- **Pre-state was accidentally adversarial**: a broken leftover `xpl`
+  script sat in `$PREFIX/bin` (`No module named xpl_manager`, package not
+  installed) — exactly the kind of half-installed state a fresh-clone
+  test should survive. It did: `pip install -e` replaced it.
+- **Clean clone** `git clone --branch v2.4.3` into `~/rowreroll-p0check`
+  (separate folder, as designed; profiles dir untouched), then
+  `bash install.sh` end-to-end: exit 0, editable location = the clone,
+  `xpl` verified from `$HOME` in a fresh shell with no alias and an empty
+  `.bashrc` — the pip path proven without the alias, on device.
+- **PEP 668 question settled empirically for this Termux build**: there
+  is *no* `EXTERNALLY-MANAGED` marker in the Python 3.14 stdlib, and the
+  plain `pip install -e` succeeded first try (the retry-with-flag path
+  remains as insurance for other builds).
+- **`xpl doctor`: all critical checks passed** — `su` root available
+  (Magisk), target `.website` auto-detected, DB auto-discovered
+  (`xplex-5b3b7201-…`, readable via `su`, 87 settings), Download writable.
+  `xpl dbpath`, `current`, and `verify` all read the live rooted DB.
+- **Local lifecycle + TUI**: `gen` → `list` → `delete` round-trip clean
+  (test profile removed afterwards); TUI renders header/menu and exits
+  cleanly on `0`. Second `install.sh` run: clean reinstall, `.bashrc`
+  still untouched — idempotent on device too.
+- **Deliberately not re-run**: `apply`/`regen` against the live DB —
+  destructive to the device's real XPL state and already device-verified
+  in §5/§8. The remaining open P0 item is only the APatch/Kitsune (or
+  different Android version) spot-check, with `xpl doctor` as checklist.
+
+One setuptools deprecation warning was observed during the on-device
+build (`project.license` as a TOML table deprecated; removal planned by
+setuptools in 2027) — cosmetic today, worth a one-line `pyproject.toml`
+modernization in a future patch.

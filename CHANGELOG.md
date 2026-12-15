@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `DEVELOPMENT_DIARY.md`: P0 fresh-clone install validation now also
+  verified on the Android 12 + Magisk device/Termux over SSH (clean clone
+  of v2.4.3, `install.sh` end-to-end, `xpl doctor` all checks passed).
+
 ## [2.4.3] - 2026-12-15
 
 ### Fixed
