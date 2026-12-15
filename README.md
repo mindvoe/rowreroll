@@ -84,7 +84,7 @@ termux-setup-storage
 ```
 
 To pin a specific release instead of latest master:
-`git checkout v2.5.3` right after cloning.
+`git checkout v2.5.4` right after cloning.
 
 `install.sh` installs Python/pip if needed, then `pip install -e .`, which
 provides a real `xpl` command (from `pyproject.toml`) usable from any

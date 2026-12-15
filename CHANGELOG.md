@@ -5,11 +5,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.4] - 2026-12-16
+
+### Fixed
+
+- **Tidier installer output**: pip now runs quietly
+  (`-q --disable-pip-version-check`) from a clean temp cwd, eliminating
+  the requirement-chatter flood and setuptools'
+  editable-folder `BuildBackendWarning` block; step lines use the same
+  `▌` marker as the rest of the app. Real pip errors still print, with
+  a manual-debug hint in the offline fallback path.
+
 ### Changed
 
-- `DEVELOPMENT_DIARY.md`: v2.5.3 refinements (XPL reload on failed
-  apply, symlink-preserving `.bashrc` write-through) device-verified;
-  remaining open items are hardware-bound or deferred features only.
+- `DEVELOPMENT_DIARY.md`: owner-reported successful install on a
+  **KernelSU** device (2026-12-16) — first non-Magisk root solution
+  confirmed working for the install path; APatch still unreported.
 
 ## [2.5.3] - 2026-12-16
 

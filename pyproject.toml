@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xpl-manager"
-version = "2.5.3"
+version = "2.5.4"
 description = "RowRoll - reroll guest device identities for Ragnarok World (XPrivacyLua profiles)"
 license = "MIT"
 requires-python = ">=3.10"
