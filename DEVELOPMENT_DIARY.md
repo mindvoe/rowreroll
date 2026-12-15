@@ -433,3 +433,32 @@ one accepted with a security amendment, one honestly still open:
   changes above reduce that future check to: install, run
   `xpl doctor`, confirm the root probe line + DB readability — the
   checklist itself is unchanged.
+
+## Addendum — 2026-12-16 (P1 batch on device, → v2.5.0/v2.5.1)
+
+The P1 daily-use items shipped as **v2.5.0**: auto-snapshots grouped
+after regular profiles with a separator, filterable apply selection,
+`regen_*` pruning after successful regen (newest 20, `XPL_REGEN_KEEP`),
+`xpl rename`/`xpl duplicate`, apply-after-import prompt in the TUI, and
+README badges. All verified on the device over SSH (grouping/filter
+rendering, duplicate→rename dogfood, doctor still green), with test
+profiles cleaned up afterwards.
+
+The device round then caught one more real bug the stubs could not:
+with the network index blocked (`PIP_NO_INDEX=1`), the offline-fallback
+install worked exactly as designed on device — but the *restore* run
+(pip succeeds again) silently failed to remove the fallback alias
+block, because Termux' **awk binary crashes with stack corruption**
+even on `--version` (SIGABRT; GNU awk in CI never showed this). Fixed
+in **v2.5.1** by rewriting the `.bashrc` filter in pure bash (plus a
+static regression test banning awk invocations in `install.sh`) and
+re-verified on device: "Removed stale RowRoll alias from ~/.bashrc"
+now prints, `.bashrc` retains only the sshd auto-start lines, and the
+pre-edit backup lands at `~/.bashrc.rowroll-bak`.
+
+Lesson reinforced (again): the verify step passing is not the same as
+the state being correct — check the file, not the exit code. Remaining
+open items are unchanged: APatch/KernelSU physical spot-check (needs
+such a device), BI-language toggle (P2, deferred), and a truly fresh
+Termux without Python (pkg branch still stub-tested only; an emulator
+snapshot reset would cover it).

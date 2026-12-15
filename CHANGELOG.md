@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `DEVELOPMENT_DIARY.md`: P1 batch (v2.5.0) device-verified over SSH;
+  offline-fallback restore on device exposed the Termux awk crash
+  fixed in 2.5.1.
+
 ## [2.5.1] - 2026-12-16
 
 ### Fixed
