@@ -43,6 +43,14 @@ class TestInstallerStatic(unittest.TestCase):
     def test_install_sh_is_lf_only(self):
         self.assertNotIn(b"\r\n", INSTALL_SH.read_bytes())
 
+    def test_no_awk_invocation(self):
+        # Regression (device-verified 2026-12-16): Termux' awk binary crashes
+        # with stack corruption even on --version; install.sh must filter
+        # .bashrc in pure bash instead of depending on awk.
+        import re
+
+        self.assertIsNone(re.search(r"(?m)^\s*awk\b", INSTALL_TEXT))
+
     def test_alias_snippet_uses_same_markers(self):
         from xpl_manager.commands import TERMUX_BASHRC_SNIPPET
 
@@ -79,12 +87,12 @@ exit 0
 @unittest.skipUnless(
     platform.system() != "Windows"
     and shutil.which("bash")
-    and shutil.which("awk")
     and shutil.which("mktemp"),
     # On Windows CI, `bash` resolves to the WSL stub (no distro installed)
     # and MSYS/Git-Bash path semantics differ; the harness targets real
-    # POSIX bash (Linux CI here, Termux on device).
-    "behavioural installer tests need real POSIX bash/awk/mktemp (Linux/Termux)",
+    # POSIX bash (Linux CI here, Termux on device). awk is intentionally
+    # not required: install.sh must not depend on it (crashes on Termux).
+    "behavioural installer tests need real POSIX bash/mktemp (Linux/Termux)",
 )
 class TestInstallerBehaviour(unittest.TestCase):
     def setUp(self):

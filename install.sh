@@ -21,21 +21,34 @@ step() {
 # this script (`# >>> RowRoll >>>` ... `# <<< RowRoll <<<`) and the legacy
 # unmarked block (`# RowRoll` header + XPL_HOME export + alias line) from
 # older `xpl alias` snippets. Returns 0 only if the file actually changed.
+# Pure bash on purpose: Termux' awk binary crashes with stack corruption
+# on some builds (verified on device 2026-12-16), so never depend on it.
 remove_bashrc_block() {
     [ -f "$BASHRC" ] || return 1
     grep -qE '^# (>>> RowRoll >>>|RowRoll *)$' "$BASHRC" 2>/dev/null || return 1
-    local tmp
+    local tmp line skip=0 legacy=0
     tmp="$(mktemp)"
-    awk '
-        /^# >>> RowRoll >>>/         {skip=1; next}
-        skip && /^# <<< RowRoll <<</  {skip=0; next}
-        skip                         {next}
-        /^# RowRoll *$/              {legacy=1; next}
-        legacy && /^export XPL_HOME=/ {next}
-        legacy && /^alias xpl=/       {legacy=0; next}
-        legacy                       {legacy=0}
-        {print}
-    ' "$BASHRC" > "$tmp" || { rm -f "$tmp"; return 1; }
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        if [ "$skip" = "1" ]; then
+            if [ "$line" = "# <<< RowRoll <<<" ]; then
+                skip=0
+            fi
+            continue
+        fi
+        if [ "$legacy" = "1" ]; then
+            case "$line" in
+                export\ XPL_HOME=*) continue ;;
+                alias\ xpl=*) legacy=0; continue ;;
+                *) legacy=0 ;;
+            esac
+        fi
+        case "$line" in
+            "# >>> RowRoll >>>") skip=1; continue ;;
+            "# RowRoll"|"# RowRoll "*) legacy=1; continue ;;
+        esac
+        printf '%s\n' "$line"
+    done < "$BASHRC" > "$tmp" || { rm -f "$tmp"; return 1; }
     cp "$BASHRC" "$BASHRC.rowroll-bak" 2>/dev/null || true
     mv "$tmp" "$BASHRC" || { rm -f "$tmp"; return 1; }
 }
