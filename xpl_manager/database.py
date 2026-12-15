@@ -1,4 +1,4 @@
-"""Database operations for XPL Profile Manager.
+"""Database operations for RowRoll.
 
 Two backends share one API:
 
@@ -30,6 +30,7 @@ from .config import (
     DB_DIR_ANDROID,
     DB_FILENAME,
     DB_GLOB_ANDROID,
+    KNOWN_PACKAGES,
     PACKAGE_NAME,
     PROFILES_DIR,
     windows_db_search_roots,
@@ -44,6 +45,8 @@ logger = logging.getLogger(__name__)
 PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 # XPL setting keys look like "device.model" / "cell.unique.imei.1".
 SETTING_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# Android package names: dot-separated segments starting with a letter.
+PACKAGE_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
 
 
 class DatabaseError(Exception):
@@ -346,27 +349,129 @@ def su_sqlite_many(queries: list[str]) -> str:
     return result.stdout.strip()
 
 
-def write_assignments(settings: dict[str, str]) -> int:
-    """Write the ``assignments`` table rows that make hooks take effect."""
+# ---------------------------------------------------------------------------
+# Target package detection.
+#
+# The game exists as two identical builds (`.website` direct APK and `.aos`
+# Play Store). Profiles are package-agnostic identities: apply writes the
+# same settings/assignments for every *detected installed* variant, so a
+# profile created against one channel works on the other, and switching
+# APKs on the phone needs no reconfiguration. Resolution:
+#   1. $XPL_PACKAGE_NAME — single explicit target (never cached)
+#   2. Auto-detection: Android `pm list packages` (fallback: /data/data test),
+#      Windows dev: known categories present in the local xlua.db
+#   3. Fallback: [PACKAGE_NAME] (primary) when nothing is detected
+# Successful detection is cached per process (one `su` probe, not per query).
+# ---------------------------------------------------------------------------
+
+_target_packages_cache: list[str] | None = None
+
+
+def clear_target_packages_cache() -> None:
+    global _target_packages_cache
+    _target_packages_cache = None
+
+
+def validate_package_names(packages: Any) -> list[str]:
+    out: list[str] = []
+    for pkg in packages:
+        name = str(pkg).strip()
+        if not PACKAGE_NAME_RE.match(name):
+            raise DatabaseError(f"Invalid package name {name!r}")
+        if name not in out:
+            out.append(name)
+    if not out:
+        raise DatabaseError("At least one target package is required")
+    return out
+
+
+def _detect_android_packages() -> list[str]:
+    try:
+        result = run_root("pm list packages com.ggv.roworldsea", timeout=15)
+        found = {
+            line.strip().split(":", 1)[1].strip()
+            for line in result.stdout.splitlines()
+            if line.strip().startswith("package:")
+        }
+        detected = [p for p in KNOWN_PACKAGES if p in found]
+        if detected:
+            return detected
+    except DatabaseError:
+        pass
+    detected = []
+    for pkg in KNOWN_PACKAGES:
+        try:
+            if run_root(f"test -d /data/data/{shlex.quote(pkg)}", timeout=10).returncode == 0:
+                detected.append(pkg)
+        except DatabaseError:
+            continue
+    return detected
+
+
+def _detect_windows_packages() -> list[str]:
+    try:
+        rows = _windows_query(
+            "SELECT category FROM settings UNION SELECT category FROM assignments", ()
+        )
+    except DatabaseError:
+        return []
+    found = {str(row[0]) for row in rows if row}
+    return [p for p in KNOWN_PACKAGES if p in found]
+
+
+def detect_installed_packages() -> list[str]:
+    """Known game packages actually present, in KNOWN_PACKAGES order.
+
+    Empty list means none detected (dev machine without a copied DB, or
+    game not installed yet) — callers should use :func:`target_packages`.
+    """
+    global _target_packages_cache
+    env_pkg = os.environ.get("XPL_PACKAGE_NAME", "").strip()
+    if env_pkg:
+        return validate_package_names([env_pkg])
+    if _target_packages_cache is not None:
+        return list(_target_packages_cache)
+    detected = _detect_windows_packages() if is_windows() else _detect_android_packages()
+    _target_packages_cache = list(detected)
+    if detected:
+        logger.info("Detected installed target package(s): %s", ", ".join(detected))
+    return list(detected)
+
+
+def target_packages() -> list[str]:
+    """Packages to apply to: detected installed variants, else [primary]."""
+    return detect_installed_packages() or [PACKAGE_NAME]
+
+
+def get_target_package() -> str:
+    """Primary target package (first detected, else the default)."""
+    return target_packages()[0]
+
+
+def write_assignments(settings: dict[str, str], packages: list[str] | None = None) -> int:
+    """Write ``assignments`` rows that make hooks take effect, per package."""
     settings = validate_settings(settings)
+    targets = validate_package_names(packages if packages is not None else target_packages())
     queries = []
-    for hook, setting_key in HOOK_TO_SETTING.items():
-        if setting_key in settings:
-            queries.append(
-                "INSERT OR REPLACE INTO assignments"
-                "(user,category,hook,installed,used,restricted,exception,old,new) VALUES("
-                f"0,{sql_literal(PACKAGE_NAME)},{sql_literal(hook)},-1,1,0,'','',{sql_literal(settings[setting_key])})"
-            )
+    for pkg in targets:
+        for hook, setting_key in HOOK_TO_SETTING.items():
+            if setting_key in settings:
+                queries.append(
+                    "INSERT OR REPLACE INTO assignments"
+                    "(user,category,hook,installed,used,restricted,exception,old,new) VALUES("
+                    f"0,{sql_literal(pkg)},{sql_literal(hook)},-1,1,0,'','',{sql_literal(settings[setting_key])})"
+                )
     if queries:
         su_sqlite_many(queries)
     return len(queries)
 
 
-def get_package_uid() -> int:
-    """UID of the target package (Android only; 0 = current user fallback)."""
+def get_package_uid(package: str | None = None) -> int:
+    """UID of a target package (Android only; 0 = current user fallback)."""
     if is_windows():
         return 0
-    result = run_root(f"stat -c %u /data/data/{shlex.quote(PACKAGE_NAME)}")
+    pkg = validate_package_names([package]) if package else [get_target_package()]
+    result = run_root(f"stat -c %u /data/data/{shlex.quote(pkg[0])}")
     text = result.stdout.strip()
     if result.returncode != 0 or not text:
         raise DatabaseError("Failed to determine package UID (stat)")
@@ -411,10 +516,11 @@ class DB:
     PROFILES_DIR = PROFILES_DIR
 
     @staticmethod
-    def get_settings() -> dict[str, str]:
-        """All current settings for the target package from xlua.db."""
+    def get_settings(package: str | None = None) -> dict[str, str]:
+        """Current settings for a package (default: primary detected target)."""
+        pkg = validate_package_names([package])[0] if package else get_target_package()
         out = su_sqlite(
-            "SELECT name,value FROM settings WHERE user=0 AND category=%s", PACKAGE_NAME
+            "SELECT name,value FROM settings WHERE user=0 AND category=%s", pkg
         )
         settings: dict[str, str] = {}
         for line in out.splitlines():
@@ -424,14 +530,21 @@ class DB:
         return settings
 
     @staticmethod
-    def apply(settings: dict[str, str]) -> None:
-        """Apply settings + hook assignments, retrying briefly on DB lock."""
+    def apply(settings: dict[str, str], packages: list[str] | None = None) -> None:
+        """Apply settings + assignments to every target package.
+
+        ``packages`` defaults to all detected installed variants (see
+        :func:`target_packages`), so one profile spoofs both `.website`
+        and `.aos` installs when both are present. Retries briefly on DB lock.
+        """
         settings = validate_settings(settings)
         if not settings:
             raise DatabaseError("Refusing to apply an empty settings dict")
+        targets = validate_package_names(packages if packages is not None else target_packages())
         queries = [
             "INSERT OR REPLACE INTO settings(user,category,name,value) VALUES("
-            f"0,{sql_literal(PACKAGE_NAME)},{sql_literal(k)},{sql_literal(v)})"
+            f"0,{sql_literal(pkg)},{sql_literal(k)},{sql_literal(v)})"
+            for pkg in targets
             for k, v in settings.items()
         ]
         for attempt in range(3):
@@ -445,15 +558,16 @@ class DB:
                     time.sleep(wait)
                 else:
                     raise
-        logger.info("Applied %s settings", len(queries))
-        count = write_assignments(settings)
+        logger.info("Applied %s settings rows across %s package(s)", len(queries), len(targets))
+        count = write_assignments(settings, targets)
         logger.info("Applied %s assignment hooks", count)
 
     @staticmethod
-    def verify_assignments() -> list[tuple[str, str]]:
-        """(hook, value) rows currently in the assignments table."""
+    def verify_assignments(package: str | None = None) -> list[tuple[str, str]]:
+        """(hook, value) rows for a package (default: primary detected target)."""
+        pkg = validate_package_names([package])[0] if package else get_target_package()
         out = su_sqlite(
-            "SELECT hook,new FROM assignments WHERE category=%s ORDER BY hook", PACKAGE_NAME
+            "SELECT hook,new FROM assignments WHERE category=%s ORDER BY hook", pkg
         )
         rows: list[tuple[str, str]] = []
         for line in out.splitlines():
@@ -472,7 +586,7 @@ class DB:
         profile = {
             "name": clean or f"backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
             "created": datetime.now().isoformat(timespec="seconds"),
-            "package": PACKAGE_NAME,
+            "package": get_target_package(),
             "device": settings.get("device.model", ""),
             "android": settings.get("android.build.version", ""),
             "settings": settings,
@@ -535,7 +649,7 @@ class DB:
 #
 # File format (JSON):
 #   {"format": "xpl-profile-bundle", "version": 1, "exported_at": "...",
-#    "app": "XPL Profile Manager", "package": "<target package>",
+#    "app": "RowRoll", "package": "<target package>",
 #    "profile_count": N, "profiles": [ <profile dict>, ... ]}
 # Default location is the shared Download folder so the bundle survives
 # reinstalls and is easy to copy off-device:
@@ -609,8 +723,8 @@ def export_all_profiles(
         "format": BUNDLE_FORMAT,
         "version": BUNDLE_VERSION,
         "exported_at": datetime.now().isoformat(timespec="seconds"),
-        "app": "XPL Profile Manager",
-        "package": PACKAGE_NAME,
+        "app": "RowRoll",
+        "package": get_target_package(),
         "profile_count": len(profiles),
         "profiles": profiles,
     }
@@ -775,3 +889,25 @@ def get_active_profile(
         if prof and all(prof.settings.get(k) == v for k, v in wanted.items()):
             return prof.name
     return None
+
+
+SNAPSHOT_PREFIX: str = "autosnap_"
+
+
+def prune_snapshots(keep: int = 5) -> int:
+    """Delete older auto-snapshots beyond the newest ``keep``; returns count.
+
+    Auto-snapshots are the safety copies taken before apply/regen overwrites
+    the DB (see ``shell.apply_workflow``). ``DB.list`` is newest-first, so
+    everything after the first ``keep`` entries is removed.
+    """
+    if keep < 0:
+        raise DatabaseError("keep must be >= 0")
+    snapshots = [p for p in DB.list() if str(p.get("name", "")).startswith(SNAPSHOT_PREFIX)]
+    deleted = 0
+    for entry in snapshots[keep:]:
+        if DB.delete(str(entry["name"])):
+            deleted += 1
+    if deleted:
+        logger.info("Pruned %s old auto-snapshot(s)", deleted)
+    return deleted

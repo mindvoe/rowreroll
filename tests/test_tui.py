@@ -184,7 +184,7 @@ class TestMiToolStyling(unittest.TestCase):
             ui.print_header(3, "regen_x")
         out = buf.getvalue()
         self.assertIn("▌", out)
-        self.assertIn("XPL Profile Manager", out)
+        self.assertIn("RowRoll", out)
         self.assertIn("regen_x", out)
 
     def test_choice_prompt_uses_angle_glyph(self):

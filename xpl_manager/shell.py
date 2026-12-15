@@ -8,16 +8,17 @@ write so it loads the new assignments instead of a stale snapshot.
 import logging
 import shlex
 import time
+from datetime import datetime
 
 from .config import (
+    AUTO_SNAPSHOT_KEEP,
     GUEST_DBS_TO_DELETE,
     GUEST_DIRS_TO_DELETE,
     GUEST_PREF_PATTERNS,
     GUEST_PREFS_TO_DELETE,
-    PACKAGE_NAME,
     XPL_PACKAGE,
 )
-from .database import run_root
+from .database import DB, DatabaseError, is_windows, prune_snapshots, run_root, target_packages
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +45,10 @@ def _pkill_pattern(package: str) -> str:
 
 
 def force_stop_game() -> None:
-    run_am(f"force-stop {shlex.quote(PACKAGE_NAME)}")
-    run_root(f"pkill -9 -f {shlex.quote(_pkill_pattern(PACKAGE_NAME))}")
+    """Force-stop every detected game variant (.website and/or .aos)."""
+    for pkg in target_packages():
+        run_am(f"force-stop {shlex.quote(pkg)}")
+        run_root(f"pkill -9 -f {shlex.quote(_pkill_pattern(pkg))}")
     time.sleep(0.5)
 
 
@@ -65,21 +68,22 @@ def clear_guest_cache() -> None:
     Unlike the previous version this never deletes every ``*.db`` or every
     directory matching ``*unity*``.
     """
-    data_dir = f"/data/data/{PACKAGE_NAME}"
-    prefs_dir = f"{data_dir}/shared_prefs"
-    databases_dir = f"{data_dir}/databases"
+    for pkg in target_packages():
+        data_dir = f"/data/data/{pkg}"
+        prefs_dir = f"{data_dir}/shared_prefs"
+        databases_dir = f"{data_dir}/databases"
 
-    for pref in GUEST_PREFS_TO_DELETE:
-        run_root(f"rm -f {shlex.quote(f'{prefs_dir}/{pref}')}")
+        for pref in GUEST_PREFS_TO_DELETE:
+            run_root(f"rm -f {shlex.quote(f'{prefs_dir}/{pref}')}")
 
-    for pattern in GUEST_PREF_PATTERNS:
-        run_root(f"find {shlex.quote(prefs_dir)} -maxdepth 1 -name {shlex.quote(pattern)} -delete")
+        for pattern in GUEST_PREF_PATTERNS:
+            run_root(f"find {shlex.quote(prefs_dir)} -maxdepth 1 -name {shlex.quote(pattern)} -delete")
 
-    for pattern in GUEST_DBS_TO_DELETE:
-        run_root(f"find {shlex.quote(databases_dir)} -maxdepth 1 -name {shlex.quote(pattern)} -delete")
+        for pattern in GUEST_DBS_TO_DELETE:
+            run_root(f"find {shlex.quote(databases_dir)} -maxdepth 1 -name {shlex.quote(pattern)} -delete")
 
-    for dir_name in GUEST_DIRS_TO_DELETE:
-        run_root(f"rm -rf {shlex.quote(f'{data_dir}/{dir_name}')}")
+        for dir_name in GUEST_DIRS_TO_DELETE:
+            run_root(f"rm -rf {shlex.quote(f'{data_dir}/{dir_name}')}")
 
 
 def reload_xpl() -> None:
@@ -108,18 +112,34 @@ def post_apply_workflow() -> None:
     logger.info("Post-apply workflow complete")
 
 
-def apply_workflow(settings: dict[str, str]) -> None:
-    """Full safe sequence: stop/clear → apply settings → reload XPL.
+def _snapshot_current() -> None:
+    """Safety snapshot of current DB settings before overwriting them.
 
-    Imported lazily to avoid a shell<->database import cycle at module load.
+    Best-effort: on the very first apply there are no settings yet, so the
+    backup simply skips (logged). Snapshots are pruned to the newest
+    ``AUTO_SNAPSHOT_KEEP`` so the profile list does not grow without bound.
     """
-    from .database import DB, is_windows
+    try:
+        path = DB.backup("autosnap_" + datetime.now().strftime("%Y%m%d_%H%M%S"))
+    except DatabaseError as exc:
+        logger.warning("Auto-snapshot skipped: %s", exc)
+        return
+    logger.info("Auto-snapshot saved: %s", path)
+    try:
+        prune_snapshots(AUTO_SNAPSHOT_KEEP)
+    except DatabaseError as exc:
+        logger.warning("Auto-snapshot prune failed: %s", exc)
 
+
+def apply_workflow(settings: dict[str, str]) -> None:
+    """Full safe sequence: stop/clear → snapshot current → apply → reload XPL."""
     if is_windows():
         # Dev mode against a copied xlua.db: no su/am available, write only.
         logger.warning("Windows dev mode: skipping stop/clear/reload shell workflow, applying to local DB only")
+        _snapshot_current()
         DB.apply(settings)
         return
     pre_apply_workflow()
+    _snapshot_current()
     DB.apply(settings)
     post_apply_workflow()

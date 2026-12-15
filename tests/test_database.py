@@ -1,6 +1,7 @@
 import os
 import platform
 import sqlite3
+import subprocess
 from contextlib import closing
 from unittest import mock
 import tempfile
@@ -8,15 +9,22 @@ import unittest
 from pathlib import Path
 
 from xpl_manager import database as dbmod
+from xpl_manager import shell as shellmod
+from xpl_manager.config import KNOWN_PACKAGES
 from xpl_manager.database import (
     DB,
     DatabaseError,
+    detect_installed_packages,
     get_active_profile,
+    get_target_package,
+    prune_snapshots,
     sql_literal,
+    target_packages,
     validate_profile_name,
     validate_settings,
 )
 from xpl_manager.generators import generate_profile
+from xpl_manager.shell import apply_workflow
 
 
 class TestValidation(unittest.TestCase):
@@ -34,6 +42,74 @@ class TestValidation(unittest.TestCase):
 
     def test_sql_literal_escapes_quotes(self):
         self.assertEqual(sql_literal("a'b"), "'a''b'")
+
+
+class TestTargetDetection(unittest.TestCase):
+    def setUp(self):
+        dbmod.clear_target_packages_cache()
+        self.addCleanup(dbmod.clear_target_packages_cache)
+
+    def test_known_packages_order(self):
+        self.assertEqual(KNOWN_PACKAGES, ("com.ggv.roworldsea.website", "com.ggv.roworldsea.aos"))
+
+    def test_env_override_wins(self):
+        with mock.patch.dict(os.environ, {"XPL_PACKAGE_NAME": "com.ggv.roworldsea.aos"}):
+            self.assertEqual(detect_installed_packages(), ["com.ggv.roworldsea.aos"])
+            self.assertEqual(target_packages(), ["com.ggv.roworldsea.aos"])
+            self.assertEqual(get_target_package(), "com.ggv.roworldsea.aos")
+
+    def test_env_override_invalid_raises(self):
+        with mock.patch.dict(os.environ, {"XPL_PACKAGE_NAME": "not a pkg"}):
+            with self.assertRaises(DatabaseError):
+                detect_installed_packages()
+
+    def test_android_pm_detection_orders_by_known_and_caches(self):
+        completed = subprocess.CompletedProcess(
+            ["pm"], 0,
+            stdout="package:com.ggv.roworldsea.aos\npackage:com.other.app\npackage:com.ggv.roworldsea.website\n",
+            stderr="",
+        )
+        with (
+            mock.patch.object(dbmod, "is_windows", return_value=False),
+            mock.patch.object(dbmod, "run_root", return_value=completed) as run_mock,
+            mock.patch.dict(os.environ, {}, clear=False),
+        ):
+            os.environ.pop("XPL_PACKAGE_NAME", None)
+            self.assertEqual(
+                detect_installed_packages(),
+                ["com.ggv.roworldsea.website", "com.ggv.roworldsea.aos"],
+            )
+            self.assertEqual(run_mock.call_count, 1)
+            detect_installed_packages()  # cached: no second probe
+            self.assertEqual(run_mock.call_count, 1)
+            dbmod.clear_target_packages_cache()
+            detect_installed_packages()
+            self.assertEqual(run_mock.call_count, 2)
+
+    def test_android_fallback_to_data_dir_test(self):
+        pm_empty = subprocess.CompletedProcess(["pm"], 0, stdout="", stderr="")
+        exists = subprocess.CompletedProcess(["test"], 0, stdout="", stderr="")
+        missing = subprocess.CompletedProcess(["test"], 1, stdout="", stderr="")
+        with (
+            mock.patch.object(dbmod, "is_windows", return_value=False),
+            mock.patch.object(dbmod, "run_root", side_effect=[pm_empty, exists, missing]),
+            mock.patch.dict(os.environ, {}, clear=False),
+        ):
+            os.environ.pop("XPL_PACKAGE_NAME", None)
+            self.assertEqual(detect_installed_packages(), ["com.ggv.roworldsea.website"])
+
+
+class TestShellTargets(unittest.TestCase):
+    def test_force_stop_game_covers_all_targets(self):
+        with (
+            mock.patch.object(shellmod, "target_packages", return_value=list(KNOWN_PACKAGES)),
+            mock.patch.object(shellmod, "run_am") as run_am,
+            mock.patch.object(shellmod, "run_root"),
+        ):
+            shellmod.force_stop_game()
+        stopped = [call.args[0] for call in run_am.call_args_list]
+        self.assertTrue(any("com.ggv.roworldsea.website" in c for c in stopped), stopped)
+        self.assertTrue(any("com.ggv.roworldsea.aos" in c for c in stopped), stopped)
 
 
 class ProfileStoreTestCase(unittest.TestCase):
@@ -62,6 +138,19 @@ class TestProfileStore(ProfileStoreTestCase):
     def test_load_missing_returns_none(self):
         self.assertIsNone(DB.load("does-not-exist"))
 
+    def test_prune_snapshots_keeps_newest(self):
+        for i in range(1, 8):
+            prof = generate_profile(name=f"autosnap_20260101_00000{i}")
+            prof["created"] = f"2026-01-01T00:00:0{i}"
+            dbmod.save_profile(prof)
+        dbmod.save_profile(generate_profile(name="keepme"))
+        self.assertEqual(prune_snapshots(keep=3), 4)
+        remaining = {p["name"] for p in DB.list()}
+        self.assertEqual(
+            remaining,
+            {"autosnap_20260101_000005", "autosnap_20260101_000006", "autosnap_20260101_000007", "keepme"},
+        )
+
     def test_active_profile_from_injected_settings(self):
         prof = generate_profile(name="active-one")
         dbmod.save_profile(prof)
@@ -80,7 +169,9 @@ class TestWindowsSqliteBackend(ProfileStoreTestCase):
         env.start()
         self.addCleanup(env.stop)
         self.addCleanup(dbmod.clear_db_path_cache)
+        self.addCleanup(dbmod.clear_target_packages_cache)
         dbmod.clear_db_path_cache()
+        dbmod.clear_target_packages_cache()
         with closing(sqlite3.connect(db_file)) as conn:
             conn.executescript(
                 """
@@ -94,6 +185,7 @@ class TestWindowsSqliteBackend(ProfileStoreTestCase):
 
     def tearDown(self):
         dbmod.clear_db_path_cache()
+        dbmod.clear_target_packages_cache()
         self._dbtmp.cleanup()
         super().tearDown()
 
@@ -106,6 +198,32 @@ class TestWindowsSqliteBackend(ProfileStoreTestCase):
         hooks = dict(DB.verify_assignments())
         self.assertEqual(hooks["PrivacyEx.MediaDrm.getPropertyByteArray"], prof["settings"]["unique.drm.id"])
         self.assertGreater(len(hooks), 50)
+
+    def test_apply_workflow_snapshots_previous_settings(self):
+        first = generate_profile(name="snap-first")
+        apply_workflow(first["settings"])  # empty DB: no snapshot possible yet
+        self.assertEqual([p for p in DB.list() if p["name"].startswith("autosnap_")], [])
+        second = generate_profile(name="snap-second")
+        apply_workflow(second["settings"])  # snapshots first's settings
+        snaps = [p for p in DB.list() if p["name"].startswith("autosnap_")]
+        self.assertEqual(len(snaps), 1)
+        snap = DB.load(snaps[0]["name"])
+        self.assertEqual(snap.settings["unique.android.id"], first["settings"]["unique.android.id"])  # type: ignore[union-attr]
+        self.assertEqual(DB.get_settings()["unique.android.id"], second["settings"]["unique.android.id"])
+
+    def test_apply_to_both_variants(self):
+        prof = generate_profile(name="dual-apply")
+        DB.apply(prof["settings"], packages=list(KNOWN_PACKAGES))
+        for pkg in KNOWN_PACKAGES:
+            with self.subTest(package=pkg):
+                current = DB.get_settings(pkg)
+                self.assertEqual(current["unique.android.id"], prof["settings"]["unique.android.id"])
+                hooks = dict(DB.verify_assignments(pkg))
+                self.assertGreater(len(hooks), 50)
+                self.assertEqual(
+                    hooks["PrivacyEx.MediaDrm.getPropertyByteArray"],
+                    prof["settings"]["unique.drm.id"],
+                )
 
 
 if __name__ == "__main__":

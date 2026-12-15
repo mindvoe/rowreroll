@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xpl-manager"
-version = "2.2.1"
-description = "XPL Profile Manager - manage XPrivacyLua spoofing profiles"
+version = "2.4.0"
+description = "RowRoll - reroll guest device identities for Ragnarok World (XPrivacyLua profiles)"
 requires-python = ">=3.10"
 dependencies = ["rich>=13"]
 

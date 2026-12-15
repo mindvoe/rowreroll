@@ -7,18 +7,24 @@ which ``__main__`` renders as one concise line instead of a traceback.
 """
 
 import json
+import shutil
+import sys
 from argparse import Namespace
 from datetime import datetime
 from pathlib import Path
 
-from .config import DIM, GREEN, MARKER, ORANGE, PACKAGE_NAME, RED, WHITE, YELLOW
+from .config import DIM, GREEN, MARKER, ORANGE, PROFILES_DIR, RED, WHITE, YELLOW
 from .database import (
     DB,
     DatabaseError,
     describe_db_path,
+    detect_installed_packages,
     export_all_profiles,
     get_active_profile,
+    get_target_package,
     import_bundle,
+    is_windows,
+    resolve_download_dir,
     save_profile,
     validate_profile_name,
 )
@@ -98,7 +104,7 @@ def cmd_regen(args: Namespace) -> int:
 def cmd_verify(args: Namespace) -> int:
     """Verify the assignments table."""
     rows = DB.verify_assignments()
-    _header(f"Hook Assignments (Package: {PACKAGE_NAME})")
+    _header(f"Hook Assignments (Package: {get_target_package()})")
     if not rows:
         console.print(f"[{YELLOW}]No assignments found for this package.[/]")
         return 0
@@ -119,7 +125,7 @@ def cmd_backup(args: Namespace) -> int:
 def cmd_current(args: Namespace) -> int:
     """Show current DB settings."""
     settings = DB.get_settings()
-    _header(f"Current Settings (Package: {PACKAGE_NAME})")
+    _header(f"Current Settings (Package: {get_target_package()})")
     console.print(f"  Total: {len(settings)} settings")
     for key in sorted(settings):
         console.print(f"  {key} = {settings[key]}")
@@ -132,6 +138,93 @@ def cmd_devices(args: Namespace) -> int:
     for d in DEVICE_PROFILES:
         console.print(f"  {d.id}: {d.manufacturer} {d.model} ({d.soc})")
         console.print(f"      Android: {','.join(d.builds)}")
+    return 0
+
+
+def cmd_doctor(args: Namespace) -> int:
+    """Self-check environment: Python, root, DB path/readability, profiles, Download.
+
+    Exit 0 = all critical checks pass (warnings allowed), 1 = a critical
+    check failed. Lines use the same ▌ marker in green/yellow/red.
+    """
+    _header("Doctor")
+    failures = 0
+
+    def ok(msg: str) -> None:
+        console.print(f"[{GREEN}]▌[/] {msg}")
+
+    def warn(msg: str) -> None:
+        console.print(f"[{YELLOW}]▌[/] {msg}")
+
+    def fail(msg: str) -> None:
+        nonlocal failures
+        failures += 1
+        console.print(f"[{RED}]▌[/] {msg}")
+
+    # Python version
+    if sys.version_info >= (3, 10):
+        ok(f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")
+    else:
+        fail(f"Python {sys.version_info.major}.{sys.version_info.minor} (need >= 3.10)")
+
+    # Terminal / stdio encoding
+    encoding = (sys.stdout.encoding or "unknown").lower()
+    if encoding.startswith("utf"):
+        ok(f"Terminal {console.width} cols • stdout {encoding}")
+    else:
+        warn(f"Terminal {console.width} cols • stdout {encoding} (UTF-8 recommended)")
+
+    # Root / platform backend
+    if is_windows():
+        warn("Windows dev mode (no su; local DB file backend)")
+    elif shutil.which("su"):
+        ok("su found (root available)")
+    else:
+        fail("su not found — run inside Termux with Magisk/root granted")
+
+    # Installed game variants (.website / .aos are identical builds)
+    detected = detect_installed_packages()
+    if detected:
+        ok(f"Targets detected: {', '.join(detected)}")
+    else:
+        warn("No known game package detected installed; applying to primary (.website)")
+
+    # Database path + readability
+    try:
+        db_path, source = describe_db_path()
+    except DatabaseError as exc:
+        fail(str(exc))
+    else:
+        ok(f"Database: {db_path} ({source})")
+        try:
+            count = len(DB.get_settings())
+            ok(f"Database readable: {count} settings for {get_target_package()}")
+        except DatabaseError as exc:
+            fail(f"Database not readable: {exc}")
+
+    # Profile store
+    profiles = DB.list()
+    ok(f"Profiles: {len(profiles)} in {PROFILES_DIR}")
+
+    # Download folder writability (bundle export target)
+    download_dir = resolve_download_dir()
+    try:
+        download_dir.mkdir(parents=True, exist_ok=True)
+        probe = download_dir / ".doctor_write_test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except OSError as exc:
+        fail(f"Download folder not writable ({download_dir}): {exc}")
+    else:
+        if download_dir.name == "exports":
+            warn(f"Download folder unavailable; bundles fall back to {download_dir}")
+        else:
+            ok(f"Download writable: {download_dir}")
+
+    if failures:
+        console.print(f"[{RED}]▌[/] Doctor: {failures} critical check(s) failed")
+        return 1
+    console.print(f"[{GREEN}]▌[/] Doctor: all critical checks passed")
     return 0
 
 
@@ -226,10 +319,10 @@ def cmd_delete(args: Namespace) -> int:
 #: the dynamic variant printed by `cmd_alias` docs). PYTHONPATH makes `xpl`
 #: work from any directory, not only from the project root.
 TERMUX_BASHRC_SNIPPET: str = """\
-# --- XPL Profile Manager (Termux) ---
+# --- RowRoll (Termux) ---
 cat >> ~/.bashrc <<'EOF'
 
-# XPL Profile Manager
+# RowRoll
 export XPL_HOME="$HOME/massxpl"
 alias xpl='PYTHONPATH="$XPL_HOME${PYTHONPATH:+:$PYTHONPATH}" python3 -m xpl_manager'
 EOF
@@ -267,6 +360,7 @@ COMMANDS: dict[str, tuple] = {
     "current": (cmd_current, "Show current DB settings"),
     "devices": (cmd_devices, "List available device profiles"),
     "dbpath": (cmd_dbpath, "Show resolved xlua.db path (auto-discovery diagnostics)"),
+    "doctor": (cmd_doctor, "Self-check: Python, su, database, profiles, Download"),
     "export": (cmd_export, "Export a profile to a JSON file"),
     "export-all": (cmd_export_all, "Export ALL profiles in one bundle file (Download folder)"),
     "backup-all": (cmd_export_all, "Alias of export-all"),

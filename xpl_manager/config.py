@@ -1,11 +1,19 @@
-"""Configuration constants and paths for XPL Profile Manager."""
+"""Configuration constants and paths for RowRoll."""
 
 import os
 from pathlib import Path
 from typing import Final
 
-# Package constants
-PACKAGE_NAME: Final[str] = "com.ggv.roworldsea.website"
+# Package constants. The game ships in two identical variants/channels:
+# the direct `.website` build and the Play Store `.aos` build. Which one(s)
+# are installed varies per device, so targets are auto-detected at runtime
+# (see database.target_packages) and overrides are read from the environment:
+#   $XPL_PACKAGE_NAME  single explicit target package (highest priority)
+PACKAGE_NAME: Final[str] = "com.ggv.roworldsea.website"  # primary/default
+KNOWN_PACKAGES: Final[tuple[str, ...]] = (
+    "com.ggv.roworldsea.website",
+    "com.ggv.roworldsea.aos",
+)
 XPL_PACKAGE: Final[str] = "eu.faircode.xlua"
 
 # --- XPL database location -------------------------------------------------
@@ -34,9 +42,13 @@ def windows_db_search_roots() -> list[Path]:
 # Profiles directory
 PROFILES_DIR: Final[Path] = Path(os.environ.get("XPL_PROFILES_DIR", "") or (Path.home() / ".xpl_profiles"))
 
+# Safety: an auto-snapshot of the current DB settings is taken before every
+# apply/regen; only the newest N snapshots are kept (older ones are pruned).
+AUTO_SNAPSHOT_KEEP: Final[int] = 5
+
 # Version info
-VERSION: Final[str] = "2.2.1"
-APP_NAME: Final[str] = "XPL Profile Manager"
+VERSION: Final[str] = "2.4.0"
+APP_NAME: Final[str] = "RowRoll"
 
 # Shell paths
 TERMUX_BIN: Final[str] = "/data/data/com.termux/files/usr/bin"

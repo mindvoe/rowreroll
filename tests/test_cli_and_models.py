@@ -1,7 +1,11 @@
 import unittest
+from argparse import Namespace
+from unittest import mock
 
+from xpl_manager import commands
 from xpl_manager.__main__ import build_parser
 from xpl_manager.commands import TERMUX_BASHRC_SNIPPET
+from xpl_manager.database import DatabaseError
 from xpl_manager.models import parse_fingerprint
 
 
@@ -74,6 +78,32 @@ class TestArgparse(unittest.TestCase):
     def test_no_command_has_no_func(self):
         args = self.parser.parse_args([])
         self.assertIsNone(getattr(args, "func", None))
+
+
+class TestDoctor(unittest.TestCase):
+    def test_doctor_parser(self):
+        args = build_parser().parse_args(["doctor"])
+        self.assertEqual(args.command, "doctor")
+
+    def test_doctor_passes_with_mocked_healthy_env(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                mock.patch.object(commands, "describe_db_path", return_value=("/data/misc/xplex-x/xlua.db", "auto-discovery")),
+                mock.patch.object(commands, "detect_installed_packages", return_value=["com.ggv.roworldsea.website"]),
+                mock.patch.object(commands.DB, "get_settings", return_value={"a": "1"}),
+                mock.patch.object(commands.DB, "list", return_value=[{"name": "p1"}]),
+                mock.patch.object(commands, "resolve_download_dir", return_value=Path(td)),
+                mock.patch.object(commands, "is_windows", return_value=False),
+                mock.patch.object(commands.shutil, "which", return_value="/usr/bin/su"),
+            ):
+                self.assertEqual(commands.cmd_doctor(Namespace()), 0)
+
+    def test_doctor_fails_when_db_missing(self):
+        with mock.patch.object(commands, "describe_db_path", side_effect=DatabaseError("not found")):
+            self.assertEqual(commands.cmd_doctor(Namespace()), 1)
 
 
 if __name__ == "__main__":

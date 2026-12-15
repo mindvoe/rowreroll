@@ -1,4 +1,4 @@
-"""Data models for XPL Profile Manager."""
+"""Data models for RowRoll."""
 
 from dataclasses import dataclass, field
 from datetime import datetime

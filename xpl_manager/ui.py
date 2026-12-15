@@ -1,4 +1,4 @@
-"""Rich-based interactive TUI for XPL Profile Manager (MiTool-inspired).
+"""Rich-based interactive TUI for RowRoll (MiTool-inspired).
 
 This is the single interactive implementation. ``__main__`` no longer keeps
 its own menu; the CLI in ``commands.py`` handles one-shot invocations.
@@ -22,7 +22,6 @@ from .config import (
     GREEN,
     MARKER,
     ORANGE,
-    PACKAGE_NAME,
     RED,
     VERSION,
     WHITE,
@@ -37,6 +36,7 @@ from .database import (
     list_bundles,
     resolve_download_dir,
     save_profile,
+    target_packages,
 )
 from .devices import DEVICE_PROFILES, DEVICE_PROFILES_BY_ID
 from .generators import generate_profile
@@ -145,12 +145,17 @@ BACKUP_MENU_ITEMS = [
 
 def print_header(profile_count: int, active: str | None) -> None:
     console.print()
-    # Two-tone wordmark (MiTool style): brand word white, rest orange.
-    brand, _, rest = APP_NAME.partition(" ")
-    console.print(
-        f"[{ORANGE}]{MARKER}[/] [{WHITE}]{brand}[/][{ORANGE}] {rest}[/]  [{DIM}]v{VERSION}[/]"
-    )
-    console.print(f"  [{DIM}]Target: {PACKAGE_NAME}  |  Profiles: {profile_count}  |  Active: {active or 'none'}[/]\n")
+    # Two-tone wordmark (MiTool style: Mi white + Tool orange, no space).
+    # Split APP_NAME at its camelCase boundary (Row|Roll) or first space.
+    split = next((i for i in range(1, len(APP_NAME)) if APP_NAME[i].isupper() and APP_NAME[i - 1].islower()), None)
+    if split is None:
+        brand, _, rest = APP_NAME.partition(" ")
+        wordmark = f"[{WHITE}]{brand}[/]" + (f"[{ORANGE}] {rest}[/]" if rest else "")
+    else:
+        wordmark = f"[{WHITE}]{APP_NAME[:split]}[/][{ORANGE}]{APP_NAME[split:]}[/]"
+    console.print(f"[{ORANGE}]{MARKER}[/] {wordmark}  [{DIM}]v{VERSION}[/]")
+    targets = ", ".join(pkg.rsplit(".", 1)[-1] for pkg in target_packages())
+    console.print(f"  [{DIM}]Targets: {escape(targets)}  |  Profiles: {profile_count}  |  Active: {active or 'none'}[/]\n")
 
 
 def print_menu() -> None:
@@ -158,7 +163,7 @@ def print_menu() -> None:
         if key == "0":
             console.print()  # MiTool style: quit/exit separated by a blank line
         console.print(f"  [{ORANGE}]{key}[/]  {desc}")
-    console.print(f"  [{DIM}]Diagnostics via CLI: xpl gen / current / verify / devices / dbpath[/]")
+    console.print(f"  [{DIM}]Diagnostics via CLI: gen / current / verify / devices / dbpath / doctor[/]")
     console.print()
 
 

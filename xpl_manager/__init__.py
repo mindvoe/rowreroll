@@ -1,10 +1,11 @@
-"""XPL Profile Manager - A tool for managing XPrivacyLua spoofing profiles."""
+"""RowRoll - A tool for managing XPrivacyLua spoofing profiles."""
 
 from .config import (
     APP_NAME,
     DB_DIR_ANDROID,
     DB_FILENAME,
     DB_GLOB_ANDROID,
+    KNOWN_PACKAGES,
     PACKAGE_NAME,
     PROFILES_DIR,
     VERSION,
@@ -17,6 +18,7 @@ __package_name__ = PACKAGE_NAME
 
 __all__ = [
     "PACKAGE_NAME",
+    "KNOWN_PACKAGES",
     "XPL_PACKAGE",
     "DB_FILENAME",
     "DB_DIR_ANDROID",

@@ -1,4 +1,4 @@
-"""Entry point for XPL Profile Manager.
+"""Entry point for RowRoll.
 
 Usage:
     python3 -m xpl_manager            # interactive TUI
@@ -53,6 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("current")
     add("devices")
     add("dbpath")
+    add("doctor")
     p = add("export")
     p.add_argument("name", help="profile name to export")
     p.add_argument("out", nargs="?", help="output file (default: <name>_export.json)")
