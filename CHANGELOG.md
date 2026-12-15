@@ -5,6 +5,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.5] - 2026-12-16
+
+### Fixed
+
+- Installer output fully tidy on device: the setuptools editable
+  `BuildBackendWarning` block (which survives `pip -q` because PEP 517
+  backends build in the project root) is now suppressed via scoped
+  `PYTHONWARNINGS=ignore::UserWarning` on the pip invocation.
+  Total installer output is down to the step/result lines only.
+
 ## [2.5.4] - 2026-12-16
 
 ### Fixed

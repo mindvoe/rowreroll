@@ -55,7 +55,7 @@ except ValueError:
     REGEN_KEEP = 20
 
 # Version info
-VERSION: Final[str] = "2.5.4"
+VERSION: Final[str] = "2.5.5"
 APP_NAME: Final[str] = "RowRoll"
 
 # Shell paths
