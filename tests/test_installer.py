@@ -12,6 +12,7 @@ each reproduced against the pre-fix script:
 """
 
 import os
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -76,8 +77,14 @@ exit 0
 
 
 @unittest.skipUnless(
-    shutil.which("bash") and shutil.which("awk") and shutil.which("mktemp"),
-    "behavioural installer tests need bash/awk/mktemp (Linux/Termux)",
+    platform.system() != "Windows"
+    and shutil.which("bash")
+    and shutil.which("awk")
+    and shutil.which("mktemp"),
+    # On Windows CI, `bash` resolves to the WSL stub (no distro installed)
+    # and MSYS/Git-Bash path semantics differ; the harness targets real
+    # POSIX bash (Linux CI here, Termux on device).
+    "behavioural installer tests need real POSIX bash/awk/mktemp (Linux/Termux)",
 )
 class TestInstallerBehaviour(unittest.TestCase):
     def setUp(self):
@@ -93,7 +100,7 @@ class TestInstallerBehaviour(unittest.TestCase):
         shutil.copy(INSTALL_SH, self.project / "install.sh")
         for name, body in (("pkg", FAKE_PKG), ("python3", FAKE_PYTHON3)):
             stub = self.fakebin / name
-            stub.write_text(body, encoding="utf-8")
+            stub.write_text(body, encoding="utf-8", newline="\n")
             stub.chmod(0o755)
         self.bashrc = self.home / ".bashrc"
 
