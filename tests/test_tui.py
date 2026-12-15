@@ -235,5 +235,69 @@ class TestRunTuiActiveProfileCaching(unittest.TestCase):
         self.assertEqual(header.call_args_list[1].args[1], "regen_x")
 
 
+class TestGroupedProfileList(unittest.TestCase):
+    """Auto-snapshots sort after regular profiles; apply selection can filter."""
+
+    PROFILES = [
+        {"name": "autosnap_20261216_000000", "device": "pixel_8", "android": "16", "count": 87,
+         "created": "2026-12-16T00:00:00"},  # newest overall, must still list last group
+        {"name": "regen_20261215_120000", "device": "galaxy_s24", "android": "15", "count": 87,
+         "created": "2026-12-15T12:00:00"},
+        {"name": "mine", "device": "pixel_8", "android": "16", "count": 87,
+         "created": "2026-12-14T09:00:00"},
+        {"name": "autosnap_20261210_000000", "device": "pixel_8", "android": "16", "count": 80,
+         "created": "2026-12-10T00:00:00"},
+    ]
+
+    def _capture_console(self):
+        buf = io.StringIO()
+        return buf, mock.patch.object(ui, "console", Console(file=buf, width=80))
+
+    def test_grouped_order_regular_first_newest_first(self):
+        regular, snapshots = ui._grouped(self.PROFILES)
+        self.assertEqual([p["name"] for p in regular], ["regen_20261215_120000", "mine"])
+        self.assertEqual(
+            [p["name"] for p in snapshots],
+            ["autosnap_20261216_000000", "autosnap_20261210_000000"],
+        )
+        self.assertEqual([p["name"] for p in ui._sorted(self.PROFILES)],
+                         ["regen_20261215_120000", "mine", "autosnap_20261216_000000", "autosnap_20261210_000000"])
+
+    def test_list_separator_before_snapshots(self):
+        buf, patcher = self._capture_console()
+        with patcher:
+            ui.show_profiles_list(self.PROFILES)
+        out = buf.getvalue()
+        self.assertIn("auto-snapshots (rollback copies)", out)
+        self.assertLess(out.index("regen_20261215_120000"), out.index("auto-snapshots"))
+        self.assertLess(out.index("auto-snapshots"), out.index("autosnap_20261216_000000"))
+
+    def test_select_by_number_uses_grouped_order(self):
+        buf, patcher = self._capture_console()
+        with patcher, mock.patch("builtins.input", return_value="3"):
+            self.assertEqual(ui.select_profile_to_apply(self.PROFILES, None), "autosnap_20261216_000000")
+
+    def test_select_filter_by_text_then_number(self):
+        buf, patcher = self._capture_console()
+        with patcher, mock.patch("builtins.input", side_effect=["pixel", "1"]):
+            # Filter matches device pixel_8: mine + both snapshots (grouped order).
+            self.assertEqual(ui.select_profile_to_apply(self.PROFILES, None), "mine")
+
+    def test_select_filter_no_match_reprompts_with_full_list(self):
+        buf, patcher = self._capture_console()
+        with patcher, mock.patch("builtins.input", side_effect=["zzz-no-match", "2"]):
+            self.assertEqual(ui.select_profile_to_apply(self.PROFILES, None), "mine")
+
+    def test_select_out_of_range_reprompts(self):
+        buf, patcher = self._capture_console()
+        with patcher, mock.patch("builtins.input", side_effect=["99", "1"]):
+            self.assertEqual(ui.select_profile_to_apply(self.PROFILES, None), "regen_20261215_120000")
+
+    def test_select_enter_goes_back(self):
+        buf, patcher = self._capture_console()
+        with patcher, mock.patch("builtins.input", return_value=""):
+            self.assertIsNone(ui.select_profile_to_apply(self.PROFILES, None))
+
+
 if __name__ == "__main__":
     unittest.main()

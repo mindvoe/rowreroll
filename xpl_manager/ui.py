@@ -28,6 +28,7 @@ from .config import (
     YELLOW,
 )
 from .database import (
+    SNAPSHOT_PREFIX,
     DB,
     DatabaseError,
     export_all_profiles,
@@ -181,8 +182,26 @@ def get_choice() -> str:
     return prompt_choice({key for key, _ in MENU_ITEMS})
 
 
+def _by_created(profiles: list[dict]) -> list[dict]:
+    return sorted(profiles, key=lambda p: (p.get("created", ""), str(p.get("name", ""))), reverse=True)
+
+
+def _grouped(profiles: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Split into (regular profiles, auto-snapshots), each newest-first.
+
+    Auto-snapshots are rollback copies taken before every apply; listing
+    them after real profiles keeps the daily-use entries on the first
+    screen (they still apply/delete exactly like any other profile).
+    """
+    regular = _by_created([p for p in profiles if not str(p.get("name", "")).startswith(SNAPSHOT_PREFIX)])
+    snapshots = _by_created([p for p in profiles if str(p.get("name", "")).startswith(SNAPSHOT_PREFIX)])
+    return regular, snapshots
+
+
 def _sorted(profiles: list[dict]) -> list[dict]:
-    return sorted(profiles, key=lambda p: p.get("created", ""), reverse=True)
+    """Display order everywhere: regular profiles first, then snapshots."""
+    regular, snapshots = _grouped(profiles)
+    return regular + snapshots
 
 
 def _section(title: str) -> None:
@@ -209,7 +228,10 @@ def show_profiles_list(profiles: list[dict], active_name: str | None = None, tit
         console.print(f"[{YELLOW}]No profiles found. Create one first: menu 2 (regen) or CLI `xpl gen`[/]")
         return
     _section(title)
-    for i, p in enumerate(_sorted(profiles), 1):
+    regular, snapshots = _grouped(profiles)
+    for i, p in enumerate(regular + snapshots, 1):
+        if snapshots and i == len(regular) + 1:
+            console.print(f"  [{DIM}]-- auto-snapshots (rollback copies) --[/]")
         created = p.get("created", "?")
         if created != "?":
             created = created[:19].replace("T", " ")
@@ -225,21 +247,38 @@ show_profiles_table = show_profiles_list
 
 
 def select_profile_to_apply(profiles: list[dict], active_name: str | None) -> str | None:
-    """Show the profile list and ask which profile to apply. None = back/cancel."""
-    show_profiles_list(profiles, active_name, title="Select Profile to Apply")
-    answer = ask_text(f"{MARKER} Profile number to apply (Enter/q to go back): ")
-    if not answer or answer.lower() in ("q", "quit", "exit"):
-        return None
-    try:
-        idx = int(answer) - 1
-    except ValueError:
-        console.print(f"[{RED}]Invalid number.[/]")
-        return None
-    ordered = _sorted(profiles)
-    if not 0 <= idx < len(ordered):
-        console.print(f"[{RED}]Number out of range (1..{len(ordered)}).[/]")
-        return None
-    return ordered[idx]["name"]
+    """Show the profile list and ask which profile to apply. None = back/cancel.
+
+    Typing a number selects from the current view; typing text instead
+    filters the full list by name/device substring and re-lists. That
+    keeps long lists usable on a phone screen without an extra prompt
+    for the common short-list case (just type the number).
+    """
+    view = _sorted(profiles)
+    while True:
+        show_profiles_list(view, active_name, title="Select Profile to Apply")
+        answer = ask_text(f"{MARKER} Profile number / filter text (Enter/q to go back): ").strip()
+        if not answer or answer.lower() in ("q", "quit", "exit"):
+            return None
+        try:
+            idx = int(answer) - 1
+        except ValueError:
+            needle = answer.lower()
+            view = [
+                p
+                for p in _sorted(profiles)
+                if needle in str(p.get("name", "")).lower() or needle in str(p.get("device", "")).lower()
+            ]
+            if view:
+                console.print(f"[{DIM}]Filtered to {len(view)} profile(s) matching '{escape(answer)}'[/]")
+            else:
+                console.print(f"[{RED}]No profiles match '{escape(answer)}'.[/]")
+                view = _sorted(profiles)
+            continue
+        if not 0 <= idx < len(view):
+            console.print(f"[{RED}]Number out of range (1..{len(view)}).[/]")
+            continue
+        return view[idx]["name"]
 
 
 def select_device() -> str | None:
