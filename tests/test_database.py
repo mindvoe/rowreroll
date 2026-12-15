@@ -18,6 +18,7 @@ from xpl_manager.database import (
     get_active_profile,
     get_target_package,
     probe_root,
+    prune_regen_profiles,
     prune_snapshots,
     sql_literal,
     target_packages,
@@ -150,6 +151,21 @@ class TestProfileStore(ProfileStoreTestCase):
         self.assertEqual(
             remaining,
             {"autosnap_20260101_000005", "autosnap_20260101_000006", "autosnap_20260101_000007", "keepme"},
+        )
+
+    def test_prune_regen_keeps_newest_and_other_prefixes(self):
+        for i in range(1, 8):
+            prof = generate_profile(name=f"regen_20260101_00000{i}")
+            prof["created"] = f"2026-01-01T00:00:0{i}"
+            dbmod.save_profile(prof)
+        dbmod.save_profile(generate_profile(name="keepme"))
+        dbmod.save_profile(generate_profile(name="autosnap_keepme_too"))
+        self.assertEqual(prune_regen_profiles(keep=3), 4)
+        remaining = {p["name"] for p in DB.list()}
+        self.assertEqual(
+            remaining,
+            {"regen_20260101_000005", "regen_20260101_000006", "regen_20260101_000007",
+             "keepme", "autosnap_keepme_too"},
         )
 
     def test_active_profile_from_injected_settings(self):

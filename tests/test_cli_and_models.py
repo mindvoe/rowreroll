@@ -132,5 +132,19 @@ class TestDoctor(unittest.TestCase):
             self.assertEqual(commands.cmd_doctor(Namespace()), 1)
 
 
+class TestRegenPruneHook(unittest.TestCase):
+    def test_cmd_regen_prunes_after_successful_apply(self):
+        prof = {"name": "regen_new", "settings": {"a": "1"}, "device": "pixel_8", "android": "16"}
+        with (
+            mock.patch.object(commands, "generate_profile", return_value=prof),
+            mock.patch.object(commands, "save_profile", return_value="regen_new.json"),
+            mock.patch.object(commands, "apply_workflow") as apply_mock,
+            mock.patch.object(commands, "prune_regen_profiles", return_value=1) as prune_mock,
+        ):
+            self.assertEqual(commands.cmd_regen(Namespace(device_id=None)), 0)
+        apply_mock.assert_called_once()
+        prune_mock.assert_called_once_with()
+
+
 if __name__ == "__main__":
     unittest.main()

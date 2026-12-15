@@ -299,5 +299,46 @@ class TestGroupedProfileList(unittest.TestCase):
             self.assertIsNone(ui.select_profile_to_apply(self.PROFILES, None))
 
 
+class TestRegenPruneHook(unittest.TestCase):
+    """Pruning runs only after a successful regen+apply, never on failure."""
+
+    def _run_regen(self, apply_mock):
+        buf = io.StringIO()
+        prof = {"name": "regen_new", "settings": {"a": "1"}}
+        with (
+            mock.patch.object(ui, "console", Console(file=buf, width=80)),
+            mock.patch.object(ui, "select_device", return_value=None),
+            mock.patch.object(ui, "generate_profile", return_value=prof),
+            mock.patch.object(ui, "save_profile", return_value=Path("/tmp/regen_new.json")),
+            mock.patch.object(ui, "apply_workflow", apply_mock),
+            mock.patch.object(ui, "prune_regen_profiles", return_value=2) as prune_mock,
+        ):
+            result = ui.full_regeneration()
+        return result, buf.getvalue(), prune_mock
+
+    def test_prune_called_after_successful_regen(self):
+        result, out, prune_mock = self._run_regen(mock.Mock())
+        self.assertEqual(result, "regen_new")
+        prune_mock.assert_called_once_with()
+        self.assertIn("Pruned 2 old regen profile(s)", out)
+
+    def test_no_prune_when_apply_fails(self):
+        from xpl_manager.database import DatabaseError
+
+        buf = io.StringIO()
+        prof = {"name": "regen_new", "settings": {"a": "1"}}
+        with (
+            mock.patch.object(ui, "console", Console(file=buf, width=80)),
+            mock.patch.object(ui, "select_device", return_value=None),
+            mock.patch.object(ui, "generate_profile", return_value=prof),
+            mock.patch.object(ui, "save_profile", return_value=Path("/tmp/regen_new.json")),
+            mock.patch.object(ui, "apply_workflow", side_effect=DatabaseError("apply failed")),
+            mock.patch.object(ui, "prune_regen_profiles") as prune_mock,
+        ):
+            with self.assertRaises(DatabaseError):
+                ui.full_regeneration()
+        prune_mock.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

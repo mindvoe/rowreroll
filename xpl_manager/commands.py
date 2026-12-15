@@ -13,7 +13,7 @@ from argparse import Namespace
 from datetime import datetime
 from pathlib import Path
 
-from .config import DIM, GREEN, MARKER, ORANGE, PROFILES_DIR, RED, WHITE, YELLOW
+from .config import DIM, GREEN, MARKER, ORANGE, PROFILES_DIR, RED, REGEN_KEEP, WHITE, YELLOW
 from .database import (
     DB,
     DatabaseError,
@@ -25,6 +25,7 @@ from .database import (
     import_bundle,
     is_windows,
     probe_root,
+    prune_regen_profiles,
     resolve_download_dir,
     save_profile,
     validate_profile_name,
@@ -99,6 +100,13 @@ def cmd_regen(args: Namespace) -> int:
     console.print(f"[{GREEN}]▌[/] Generated and saved: {path}")
     apply_workflow(prof["settings"])
     console.print(f"[{GREEN}]▌[/] Regeneration complete! New profile: {prof['name']}")
+    try:
+        pruned = prune_regen_profiles()
+    except (DatabaseError, OSError) as exc:
+        console.print(f"[{YELLOW}]▌[/] Could not prune old regen profiles: {exc}")
+    else:
+        if pruned:
+            console.print(f"  [{DIM}]Pruned {pruned} old regen profile(s) (keeping newest {REGEN_KEEP})[/]")
     return 0
 
 

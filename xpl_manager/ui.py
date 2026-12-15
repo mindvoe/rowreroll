@@ -23,6 +23,7 @@ from .config import (
     MARKER,
     ORANGE,
     RED,
+    REGEN_KEEP,
     VERSION,
     WHITE,
     YELLOW,
@@ -35,6 +36,7 @@ from .database import (
     get_active_profile,
     import_bundle,
     list_bundles,
+    prune_regen_profiles,
     resolve_download_dir,
     save_profile,
     target_packages,
@@ -497,6 +499,16 @@ def full_regeneration() -> str:
     console.print(Padding(Text(str(path), style=DIM), (0, 0, 0, 2)))
     apply_workflow(prof["settings"])
     console.print(f"[{GREEN}]▌[/] Regeneration complete! New profile: {prof['name']}")
+    # Housekeeping only after a successful regen+apply; a prune failure must
+    # not turn that success into an error. The new profile is the newest
+    # regen_* entry, so it always survives pruning.
+    try:
+        pruned = prune_regen_profiles()
+    except (DatabaseError, OSError) as exc:
+        console.print(f"[{YELLOW}]▌[/] Could not prune old regen profiles: {exc}")
+    else:
+        if pruned:
+            console.print(f"  [{DIM}]Pruned {pruned} old regen profile(s) (keeping newest {REGEN_KEEP})[/]")
     return prof["name"]
 
 

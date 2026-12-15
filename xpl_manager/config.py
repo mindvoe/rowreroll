@@ -46,6 +46,14 @@ PROFILES_DIR: Final[Path] = Path(os.environ.get("XPL_PROFILES_DIR", "") or (Path
 # apply/regen; only the newest N snapshots are kept (older ones are pruned).
 AUTO_SNAPSHOT_KEEP: Final[int] = 5
 
+# Regen profiles accumulate one per reroll; after each successful regen only
+# the newest N are kept (older superseded identities are pruned, with a
+# printed note). Override with $XPL_REGEN_KEEP (0 = keep none, always >= 0).
+try:
+    REGEN_KEEP: Final[int] = max(0, int(os.environ.get("XPL_REGEN_KEEP", "20")))
+except ValueError:
+    REGEN_KEEP = 20
+
 # Version info
 VERSION: Final[str] = "2.4.4"
 APP_NAME: Final[str] = "RowRoll"

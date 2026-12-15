@@ -33,6 +33,7 @@ from .config import (
     KNOWN_PACKAGES,
     PACKAGE_NAME,
     PROFILES_DIR,
+    REGEN_KEEP,
     windows_db_search_roots,
 )
 from .hooks import ACTIVE_PROFILE_KEYS, HOOK_TO_SETTING
@@ -910,6 +911,7 @@ def get_active_profile(
 
 
 SNAPSHOT_PREFIX: str = "autosnap_"
+REGEN_PREFIX: str = "regen_"
 
 
 def prune_snapshots(keep: int = 5) -> int:
@@ -928,4 +930,24 @@ def prune_snapshots(keep: int = 5) -> int:
             deleted += 1
     if deleted:
         logger.info("Pruned %s old auto-snapshot(s)", deleted)
+    return deleted
+
+
+def prune_regen_profiles(keep: int = REGEN_KEEP) -> int:
+    """Delete older ``regen_*`` profiles beyond the newest ``keep``; returns count.
+
+    Mirrors :func:`prune_snapshots`. Called only after a *successful* regen
+    (saved + applied), so the just-created profile is the newest and always
+    survives pruning. Only the ``regen_`` prefix is touched — generated,
+    named, backup, and snapshot profiles are never pruned here.
+    """
+    if keep < 0:
+        raise DatabaseError("keep must be >= 0")
+    regens = [p for p in DB.list() if str(p.get("name", "")).startswith(REGEN_PREFIX)]
+    deleted = 0
+    for entry in regens[keep:]:
+        if DB.delete(str(entry["name"])):
+            deleted += 1
+    if deleted:
+        logger.info("Pruned %s old regen profile(s)", deleted)
     return deleted
