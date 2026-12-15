@@ -43,6 +43,9 @@ class TestInstallerStatic(unittest.TestCase):
     def test_install_sh_is_lf_only(self):
         self.assertNotIn(b"\r\n", INSTALL_SH.read_bytes())
 
+    def test_pkg_update_retry_present(self):
+        self.assertIn("pkg update -y", INSTALL_TEXT)
+
     def test_no_awk_invocation(self):
         # Regression (device-verified 2026-12-16): Termux' awk binary crashes
         # with stack corruption even on --version; install.sh must filter
@@ -60,6 +63,15 @@ class TestInstallerStatic(unittest.TestCase):
 
 FAKE_PKG = """#!/bin/sh
 echo "[fake pkg] $*" >> "$HOME/pkg.log"
+case "$*" in
+  *update*) touch "$HOME/pkg-updated" ;;
+  *install*)
+    if [ "$FAKE_PKG_FLAKY" = "1" ] && [ ! -f "$HOME/pkg-updated" ]; then
+      echo "fake pkg: simulated stale-index failure" >&2
+      exit 1
+    fi
+    ;;
+esac
 exit 0
 """
 
@@ -177,6 +189,19 @@ class TestInstallerBehaviour(unittest.TestCase):
         self.assertIn("install -y python python-pip", pkg_log)
         # With the fake python still failing, install degrades to the alias
         # fallback instead of dying under `set -e`.
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_pkg_install_retries_after_update(self):
+        result = self.run_installer(
+            FAKE_PIP_RESULT="ok", FAKE_PYTHON_MISSING="1", FAKE_PKG_FLAKY="1"
+        )
+        pkg_log = (self.home / "pkg.log").read_text(encoding="utf-8")
+        calls = [line.split("] ", 1)[-1] for line in pkg_log.splitlines() if line.strip()]
+        self.assertEqual(
+            calls,
+            ["install -y python python-pip", "update -y", "install -y python python-pip"],
+        )
+        # Fake python still missing afterwards -> graceful alias fallback.
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 

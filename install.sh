@@ -70,7 +70,13 @@ fi
 if ! command -v python3 >/dev/null 2>&1 || ! python3 -m pip --version >/dev/null 2>&1; then
     if command -v pkg >/dev/null 2>&1; then
         step "Installing Python and pip"
-        pkg install -y python python-pip
+        if ! pkg install -y python python-pip; then
+            # Stale indexes / rotated mirrors break the first install on
+            # older Termux bootstraps; refresh once and retry before giving up.
+            echo "▌ pkg install failed; running pkg update and retrying..."
+            pkg update -y
+            pkg install -y python python-pip
+        fi
     else
         echo "▌ Python 3.10+ with pip not found and 'pkg' is unavailable."
         echo "  Install Python 3.10+ and pip with your package manager, then run:"
