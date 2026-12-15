@@ -59,6 +59,11 @@ identity every reroll.
 From a fresh Termux, this is the whole flow:
 
 ```bash
+# 0. Refresh Termux itself first (current package lists, signing keys and
+#    mirrors). Fast on a fresh install; on a long-used Termux this updates
+#    every package and may take a few minutes.
+pkg update -y && pkg upgrade -y
+
 # 1. Clone into a stable folder (install.sh installs Python/pip itself
 #    when they are missing; git is the only prerequisite to fetch first)
 pkg install -y git
@@ -190,6 +195,9 @@ One-shot CLI:
 - **Output looked shifted/garbled (old versions):** fixed — terminal mode is
   restored after every `su` call and prompt. If a session ever looks stuck,
   close and reopen Termux once.
+- **`pkg update` fails with mirror/repository errors:** your Termux is old
+  enough that its configured mirror rotated — run `termux-change-repo`,
+  pick a close mirror, then repeat step 0 of the install.
 - **Still broken:** please open a [bug report](https://github.com/mindvoe/rowreroll/issues/new?template=bug_report.yml)
   with your `xpl doctor` output — it is the fastest path to a fix.
 
