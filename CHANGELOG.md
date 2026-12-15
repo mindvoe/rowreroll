@@ -3,6 +3,12 @@
 All notable changes to RowRoll are documented here.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `DEVELOPMENT_DIARY.md` — full development log and next-steps roadmap.
+
 ## [2.4.1] - 2026-12-15
 
 ### Added

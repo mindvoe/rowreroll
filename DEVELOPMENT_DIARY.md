@@ -1,0 +1,287 @@
+# Development Diary — RowRoll
+
+A running log of how this project went from a personal script folder to a
+tagged, CI-verified release. Written 2026-12-15 after the `v2.4.1` release,
+while everything was still fresh — including the mistakes.
+
+- Project: **RowRoll** (formerly "XPL Profile Manager"), by [mindvoe](https://github.com/mindvoe)
+- Repo: https://github.com/mindvoe/rowreroll
+- Purpose: generate + apply fresh spoofed device identities for the
+  Ragnarok World guest flow (`com.ggv.roworldsea.website` /
+  `com.ggv.roworldsea.aos`) via XPrivacyLua, on a rooted Android phone
+  (tested: Android 12 + Magisk).
+- Command stays `xpl` throughout — the rebrand never broke muscle memory.
+
+---
+
+## 1. Starting point: audit of the original code (v2.0.0)
+
+The project began as 11 flat Python files (~1,928 lines) in `massxpl/` with
+no README, no packaging, no tests. A line-by-line audit (verified by actually
+running it) found, among other things:
+
+| # | Problem | Evidence |
+|---|---------|----------|
+| 1 | Folder named `massxpl` but every import said `xpl_manager.*` — `python -m massxpl` died with `ModuleNotFoundError` | reproduced in shell |
+| 2 | `verify` always crashed: `run_root()` returns `CompletedProcess`, callers called `.split()` on it (3 places) | code inspection |
+| 3 | `DB.PROFILES_DIR` didn't exist (TUI generate path) | `AttributeError` path |
+| 4 | Three overlapping UIs (`__main__` menu, a `run_tui` that was imported but never called and already broken, CLI commands) with diverging behavior | comparison |
+| 5 | Fingerprint parsing bug: `split("/")[2]` yields `shiba:14`, not the build ID (index 3) | manual trace |
+| 6 | IMEI without Luhn check digit, 21-digit ICCID, IMSI locale mismatch | generator review |
+| 7 | Copy-paste fingerprints: Samsung/OnePlus/Xiaomi Android 15 builds reused the Pixel fingerprint; Display/RAM/User-Agent hard-coded identically for all devices | `devices.py`/`generators.py` |
+| 8 | DB path hard-coded with one install's UUID (`xplex-1732d7ca-…`) + a hard-coded Windows user path | `config.py` |
+| 9 | XPL restarted *before* new settings were written (stale-snapshot race) | workflow order |
+| 10 | Guest-cache clearing deleted **every** `*.db` and every `*unity*` dir | `shell.py` |
+| 11 | SQL values escaped but keys/hooks interpolated raw; profile names from imports used as filenames unchecked (path traversal / SQL injection) | `database.py`/`commands.py` |
+| 12 | `get_active_profile()` re-loaded every profile + re-queried the DB **per row** (O(n²) `su` calls) | `commands.py` |
+| 13 | Two hooks pointed at settings no generator produced (`unique.app.set.id`, baidu id) — silently never applied | cross-check hooks vs generators |
+
+Positive notes kept: clean module split (config/models/devices/generators/
+hooks/database/shell/ui), dataclasses, transactional apply, retry on
+"database is locked", and a genuinely comprehensive 91-hook mapping.
+
+## 2. The big refactor (working version 2.1.0, 22 tests)
+
+- Restructured into a proper package: project root `massxpl/` containing
+  package `xpl_manager/` + `tests/` + `pyproject.toml` (entry point `xpl`,
+  dep: only `rich`). All imports became relative, so the folder/package name
+  no longer mattered for correctness.
+- Consolidated the three UIs into **one TUI** (`ui.run_tui`) + one CLI
+  (`commands.py` behind `argparse` with real exit codes 0/1/2/130 and
+  one-line errors instead of tracebacks).
+- Fixed every bug from the audit: fingerprint parsing (`parse_fingerprint`),
+  Luhn-valid IMEI/ICCID, Iceland-consistent IMSI, real per-device
+  display/RAM/GPU/User-Agent, OEM-correct fingerprints (Samsung
+  `S921USQS4BYF5`, OnePlus numeric incremental, Xiaomi HyperOS `OS…`), the two
+  missing generators, workflow order (stop/clear → snapshot → apply → reload).
+- Scoped cache clearing to guest artefacts only; validated profile names and
+  setting keys; escaped every SQL literal; atomic profile writes.
+- **Windows dev backend**: the app can now read/write a copied `xlua.db`
+  directly via stdlib `sqlite3` (this also made most logic testable off-device).
+- Logging moved to the `logging` module in the data/shell layers.
+- First test suite: 22 tests (Luhn, per-device consistency, hook coverage
+  regression, validation, Windows sqlite round-trip, argparse).
+
+## 3. The DB path is per-install (working version 2.2.0, 33 tests)
+
+The `xplex-<uuid>` suffix turned out to be generated per XPrivacyLua install
+— different on every phone. Any hard-coded UUID is therefore guaranteed wrong
+somewhere. Resolution became, in order:
+
+1. `$XPL_DB_PATH` / `$XPL_DB_DIR` (explicit file or directory)
+2. Auto-discovery of the **newest** `/data/misc/xplex-*/xlua.db`
+   (`ls -t` on Android; newest match under Documents roots on Windows)
+3. A loud error listing everything searched (never a guessed fallback —
+   also prevents `sqlite3` silently creating an empty DB file)
+
+Successful discovery is cached per process (one `su` probe instead of one
+per query); env overrides are never cached. Added `xpl dbpath` for diagnosis
+and a regression test that greps the codebase for any concrete UUID.
+Smoke-verified on the phone: a different UUID (`xplex-5b3b7201-…`) was found
+automatically.
+
+## 4. Termux quality-of-life + the terminal saga (33 → 44 tests)
+
+- The `xpl` alias for Termux `.bashrc` was designed properly:
+  `PYTHONPATH="$XPL_HOME…"` makes `xpl` work from **any** directory, not just
+  the project root. Later shipped as a snippet printed by `xpl alias`, then
+  as the full `install.sh`.
+- Then user reports: after a regen, lines "shifted right" cumulatively and
+  Enter at "Press Enter to continue" did nothing. Diagnosis from the
+  transcripts (indents grew by exactly the previous line's length = LF
+  without CR = `ONLCR` off):
+  - Magisk `su` subprocesses can leave the tty in raw mode; our own
+    `pkill -9 -f <package>` could even SIGKILL the `su` shell running it
+    (its command line contains the pattern), preventing terminal restore.
+  - In raw mode, soft-keyboard Enter (`\r`) is never translated to newline
+    (`ICRNL` off), so `input()` waits forever.
+  - Panels also stretched to a mis-detected terminal width, and every menu
+    loop re-queried the DB through `su`, adding a stall that looked like a hang.
+- Fixes, in layers: terminal mode restored **after every `su` subprocess**
+  (`terminal.restore_terminal` in a `finally` in `run_root`), **before and
+  after every prompt** (libedit can leave it raw too), and at the top of
+  every menu repaint; `pkill` patterns switched to the bracket trick
+  (`[e]u.faircode.xlua`) so they cannot match their own shell; Rich panels
+  first got `expand=False`, then were removed entirely (see §6); the
+  "press Enter to continue" pause was deleted altogether (menu returns
+  immediately); active-profile detection is resolved once at startup and
+  tracked locally instead of re-querying `su` per loop.
+- Lesson burned in: *terminal state is part of program correctness* — any
+  subprocess that touches the tty is part of your UI whether you like it or not.
+
+## 5. Focus the menu on real usage; bundle backup (→ 59 tests)
+
+From transcripts, menus 2/4/6/7/8 (generate-only, single backup, view
+settings, verify, device list) were never used. The TUI was cut to what is
+actually touched daily — **Apply / Regen / Backup & Restore / Delete / Exit** —
+with the diagnostics kept as CLI commands and a hint in the footer.
+
+Backup became a first-class feature:
+
+- `xpl export-all` (alias `backup-all`): **all** profiles in one
+  timestamped `*.xplbundle.json` in the shared Download folder
+  (`~/storage/shared/Download`, then `/sdcard/Download`, then
+  `~/Downloads` on Windows; `XPL_DOWNLOAD_DIR` overrides; graceful fallback to
+  `~/.xpl_profiles/exports/` with a warning when storage permission is absent).
+- `xpl import-bundle` (and TUI submenu): pick newest by default or by
+  number/path; conflicts resolved by **rename** (default, safe), **skip**, or
+  **overwrite**; per-profile errors are collected, not fatal; legacy
+  single-profile JSON imports as a 1-profile bundle; nothing existing is
+  ever deleted implicitly.
+- Smoke-verified the full loop on device: gen → export → delete → import →
+  profile restored intact.
+
+## 6. UI styling: tables out, MiTool-inspired simplicity (→ 67 tests)
+
+The reference `MiTool-main` in the workspace was studied (its `cli.py` +
+`install.sh`): no tables there either — just markers, two-tone wordmark,
+dim subtitles, and status glyphs. Adopted, adapted to our constraints
+(no tables, plain `input()` instead of Rich prompts for terminal safety):
+
+- Marker `▌` everywhere (headers, sections, prompts) replacing `>`.
+- Two-tone wordmark (`Mi`+`Tool` there; `Row`+`Roll` here after the rebrand).
+- Prompt glyph `▌ Choice ›`; Exit separated by a blank line, MiTool-style.
+- Status glyphs went through two iterations: first `✔`/`✗`, then — at the
+  owner's preference — **colored `▌`** (green success / red error), which
+  matches the marker system better.
+- All lists are now plain numbered text: bold main line + one dim detail line.
+  Long paths use a hanging indent (`Padding`) so wrapped continuations don't
+  fall back to column 0; remaining alignment inconsistencies (success/summary
+  lines, prompt prefixes) were normalized to one hierarchy:
+  flush-left `▌` headings/prompts/results, 2-space list items, 5-space details.
+- Unicode crash found by tests on Windows (cp1252): stdio is now forced to
+  UTF-8 with `errors="replace"` at startup. Note `UnicodeEncodeError` is a
+  `ValueError` — it had been getting swallowed by error handlers.
+
+## 7. Branding: XPL Profile Manager → RowRoll
+
+Candidates were checked against reality before choosing:
+
+- **RowGen** — already a commercial IRI product + GitHub SQL generators. ✗
+- **MindForge** — `mindforge.ai` plus several GitHub projects. ✗
+- **Row Reroll / RowRoll** — *Row* (Ragnarok World) + *Reroll* (discard this
+  identity, roll a new guest). Chosen: **RowRoll**, repo `mindvoe/rowreroll`.
+- Phase 1 (done): display name only. Command stays `xpl`, bashrc alias
+  untouched, package folder still `xpl_manager`. Wordmark split is generic
+  camelCase (`Row` white + `Roll` orange).
+- Phase 2 (deferred to a future major): rename package/folder to `rowreroll`.
+- Trademark care: the official game name stays out of the product name;
+  README carries a not-affiliated disclaimer.
+
+## 8. Two game variants, one identity (working version 2.4.0, 79 tests)
+
+The game ships as identical `.website` (direct APK) and `.aos` (Play Store)
+builds. Instead of picking one constant again, target resolution became:
+
+`XPL_PACKAGE_NAME` → auto-detect installed variants (Android:
+`pm list packages`, fallback `/data/data` test; Windows: known categories
+present in the local DB) → primary fallback. Detection is cached.
+
+Profiles are package-agnostic identities; **apply writes settings +
+assignments for every detected variant**, force-stop and guest-cache clearing
+cover each installed variant, and the header shows e.g. `Targets: website, aos`.
+The stored `package` field in profile JSON is informational only.
+Smoke-verified by writing a DB as `.aos` only: `doctor` and the header then
+reported `.aos` with no env vars set.
+
+## 9. Checkpoints, release foundation, public release (→ 2.4.0 / 2.4.1)
+
+Order mattered here: **checkpoint first, docs second, publish third.**
+
+1. Git repo initialized (there was none); `.gitignore` excludes caches and
+   would-be reference folders. First checkpoint **`v2.2.1`** (`b1b49a9`)
+   locked the pre-release-foundation state.
+2. Release foundation: `README.md` (install/usage/env/troubleshooting/dev),
+   `CHANGELOG.md`, Termux `install.sh` (pip-editable `xpl` command with
+   `.bashrc` alias fallback; stored executable `100755`),
+   GitHub Actions CI (Ubuntu+Windows × Python 3.10–3.13 + `bash -n install.sh`).
+3. Pushed to https://github.com/mindvoe/rowreroll (branch `master`, tags
+   `v2.2.1`, `v2.4.0`), added repo description/topics, created the
+   **v2.4.0 GitHub Release**. CI: both runs green.
+4. **`v2.4.1`** (`bae12f2`): MIT `LICENSE` (copyright mindvoe), README/CHANGELOG
+   updated, version bumped. Pushed; CI green on all 8 jobs; GitHub detects
+   the license as MIT; release published.
+
+`MiTool-main/` (the styling reference) was deleted from the workspace once
+its lessons were absorbed.
+
+## Current state (2026-12-15)
+
+| Item | Status |
+|---|---|
+| Version | **2.4.1** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`; releases for the last two) |
+| Tests | 79 unit tests, all passing locally and in CI (8-job matrix green) |
+| Device-tested | Android 12 + Magisk (Termux): regen/apply/bundle/import/multi-package |
+| Auto-detection | DB path (newest `xplex-*/xlua.db`), game variants (`.website`/`.aos`) |
+| Safety nets | Auto-snapshot before apply (keep 5), bundle export to Download, scoped cache clearing |
+| Repo | https://github.com/mindvoe/rowreroll — public, MIT, CI badge-able |
+
+## Lessons worth keeping
+
+1. **Verify with execution, not vibes.** Almost every serious bug above was
+   found by running the code or its sim, and every fix got a regression test.
+2. **Single sources of truth.** One `PACKAGE_NAME`, one DB resolver, one
+   `save_profile`, one terminal-restore helper — most bugs were duplication.
+3. **Per-install/per-device values must be discovered, never hard-coded**
+   (UUIDs, package variants) — with env overrides as the escape hatch.
+4. **Subprocesses share your terminal.** `su`, `pkill`, and even the editor
+   library are part of the UI surface; restore state defensively.
+5. **Cache expensive probes** (`su` calls, detection) — latency on a phone
+   reads as "hangs".
+6. **Checkpoint before enriching.** Tag the known-good state first; every
+   later experiment then has a safe base to return to.
+7. **Brand names need a collision check.** Two of six candidates were already
+   taken by real products.
+
+## Where development can go next
+
+Ordered by value-for-effort for this specific tool (not generic wishlist):
+
+### P0 — validate what CI cannot
+
+- **Fresh-clone install test on Termux**: run `install.sh` end-to-end from a
+  clean clone in a *separate* folder (profiles live in `~/.xpl_profiles`, so
+  the daily setup is untouched) to prove the pip-editable path produces a
+  working `xpl` without the alias. CI only syntax-checks the script.
+- **Device/ROM spot-checks**: one pass on a different Android version or
+  root solution (APatch/Kitsune) — `xpl doctor` output is the checklist.
+  Shell steps (`am startservice …/.VXP`, `find -delete`) are the likeliest
+  variance points.
+
+### P1 — daily-use friction, as profiles accumulate
+
+- **Profile list filter/search** in menu 1 (substring by name/device) once
+  the list scrolls past a screenful on the phone.
+- **Prune old `regen_*` profiles** (keep newest N, ask first) — auto-snapshots
+  are already pruned; regens are not.
+- **Group or de-emphasize `autosnap_*`** in the apply list (e.g. shown after
+  regular profiles) so rollback copies don't crowd out real profiles.
+- **Rename/duplicate profile** and **"apply after import?" prompt** in the
+  bundle-import flow — small loops, removes manual steps.
+
+### P2 — repository presentation
+
+- README badges (CI status, version, Python) and a short terminal recording
+  or screenshot of the menu/regen flow.
+- Optional Bahasa Indonesia UI toggle (`XPL_UI_LANG=id`) — the tool is
+  English-named but its only user so far is Indonesian; keep this behind a
+  flag so nothing changes by default.
+
+### P3 — deliberate non-goals (for now)
+
+- Renaming the Python package `xpl_manager` → `rowreroll` (Phase 2 rebrand):
+  do it once, in a major bump, with the bashrc alias updated in the same step.
+- GUI, cloud sync, multi-game framework, bundle encryption: all add surface
+  area without improving the core loop (regen → apply → new guest), which is
+  already fast and phone-tested. Revisit only if the use case changes.
+
+### Release hygiene going forward
+
+```bash
+python -m unittest discover -s tests   # local gate
+git commit ...                         # small, focused commits
+git tag -a vX.Y.Z -m "..."             # patch = fixes/docs, minor = features
+git push origin master --tags
+gh run watch <id> --exit-status        # CI must be green
+gh release create vX.Y.Z --generate-notes
+```
