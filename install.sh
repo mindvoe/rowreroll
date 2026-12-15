@@ -90,17 +90,16 @@ if ! command -v python3 >/dev/null 2>&1 || ! python3 -m pip --version >/dev/null
 fi
 
 # --- Install RowRoll (provides the `xpl` command) -----------------------
-# Run pip quietly from an empty temp cwd: deterministic tidy output on any
-# pip/setuptools version (no "Requirement already satisfied" flood, no
-# pip upgrade notice, and no setuptools editable BuildBackendWarning,
-# which triggers when the cwd contains a folder named like the package —
-# exactly the project-root case). Real errors still print.
+# Run pip quietly for deterministic tidy output on any pip/setuptools
+# version: no "Requirement already satisfied" flood, no pip upgrade
+# notice, and no setuptools editable BuildBackendWarning block (it fires
+# for editable installs from the project root; recent pip relays it even
+# at -q. PYTHONWARNINGS scoped to this command suppresses exactly that
+# warning class — verified on device; real errors still print).
+# Note: a clean cwd cannot help here — PEP 517 backends always build
+# with cwd = project root.
 pip_install_editable() {
-    local build_home rc=0
-    build_home="$(mktemp -d)"
-    (cd "$build_home" && python3 -m pip install -q --disable-pip-version-check "$@") || rc=$?
-    rm -rf "$build_home"
-    return "$rc"
+    PYTHONWARNINGS=ignore::UserWarning python3 -m pip install -q --disable-pip-version-check "$@"
 }
 
 step "Installing RowRoll (editable) into Termux Python"

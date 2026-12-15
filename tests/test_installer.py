@@ -53,10 +53,13 @@ class TestInstallerStatic(unittest.TestCase):
 
     def test_tidy_quiet_pip_output(self):
         # Installer output stays short and uniform: quiet pip (no
-        # requirement flood / upgrade notice) run from a clean cwd via the
-        # helper (avoids setuptools' editable-folder BuildBackendWarning),
-        # and steps use the app-wide ▌ marker instead of a second [*] style.
+        # requirement flood / upgrade notice) with the setuptools editable
+        # BuildBackendWarning suppressed via scoped PYTHONWARNINGS (the
+        # warning fires regardless of cwd — PEP 517 builds run in the
+        # project root; verified on device), and steps use the app-wide
+        # ▌ marker instead of a second [*] style.
         self.assertIn("pip install -q --disable-pip-version-check", INSTALL_TEXT)
+        self.assertIn("PYTHONWARNINGS=ignore::UserWarning", INSTALL_TEXT)
         self.assertIn("pip_install_editable", INSTALL_TEXT)
         self.assertNotIn("[*]", INSTALL_TEXT)
         self.assertIn("printf '▌ %s...\\n'", INSTALL_TEXT)
