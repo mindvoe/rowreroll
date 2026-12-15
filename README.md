@@ -170,6 +170,4 @@ on Linux and vice versa for Android-shell paths (mocked).
 
 ## License
 
-No license file yet — this checkpoint is a personal project by
-[mindvoe](https://github.com/mindvoe). Adding an explicit license is planned
-before any public release.
+MIT License — see the [LICENSE](LICENSE) file. Copyright (c) 2026 mindvoe.

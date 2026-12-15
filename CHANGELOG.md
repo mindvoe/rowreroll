@@ -3,6 +3,12 @@
 All notable changes to RowRoll are documented here.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.1] - 2026-12-15
+
+### Added
+
+- MIT `LICENSE` file (copyright mindvoe).
+
 ## [2.4.0] - 2026-12-15
 
 ### Added
