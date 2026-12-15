@@ -29,42 +29,57 @@ identity every reroll.
 - **Regen housekeeping** — after each successful reroll only the newest 20
   `regen_*` profiles are kept (`XPL_REGEN_KEEP` overrides); older superseded
   identities are pruned with a printed note.
+- **Organised profile lists** — auto-snapshots are grouped after your real
+  profiles (rollback copies stay one tap away without crowding the apply
+  list), and the apply prompt accepts filter text (name/device substring)
+  for long lists. `xpl rename` / `xpl duplicate` manage names from the CLI.
 - **Bundle backup/restore** — export *all* profiles into a single
   `*.xplbundle.json` in your Download folder; restore later with
   rename/skip/overwrite conflict handling.
 - **Scoped guest-cache clearing** — only RiverSDK/guest artefacts are removed;
   game databases and assets are never deleted wholesale.
-- **`xpl doctor`** — self-check for Python, `su`, database path/readability,
-  detected targets, profile store, and Download writability.
+- **`xpl doctor`** — self-check for Python, actual root (probes `su -c id`
+  and prints its SELinux context, so Magisk/APatch/KernelSU setups are
+  distinguishable at a glance), database path/readability, detected
+  targets, profile store, and Download writability.
 - **Windows dev mode** — against a copied `xlua.db`, list/apply/inspect work
   via the stdlib `sqlite3` backend (no `su` needed).
 
 ## Requirements
 
-- Android with **Magisk root** (tested on Android 12) and **Termux**
+- **Rooted Android + Termux** — root via Magisk is tested on Android 12;
+  APatch/KernelSU setups go through the same `su -c` path (run
+  `xpl doctor` after install to confirm your setup end-to-end)
 - **XPrivacyLua** installed, with the game added/restricted in it
 - A guest-capable build of the game (either variant above)
-- Python ≥ 3.10 (the installer below installs it in Termux)
+- Python ≥ 3.10 — the installer below installs it in Termux when missing
 
 ## Install (Termux)
 
-```bash
-# 1. Shared-storage permission (recommended first, one time; approve the
-#    system dialog). install.sh no longer blocks without it — bundle exports
-#    fall back to ~/.xpl_profiles/exports/ until storage is granted.
-termux-setup-storage
+From a fresh Termux, this is the whole flow:
 
-# 2. Put this project folder somewhere stable, e.g. ~/rowreroll
-#    (the folder containing pyproject.toml and install.sh), then:
+```bash
+# 1. Clone into a stable folder (install.sh installs Python/pip itself
+#    when they are missing; git is the only prerequisite to fetch first)
+pkg install -y git
+git clone https://github.com/mindvoe/rowreroll.git ~/rowreroll
 cd ~/rowreroll
 
-# 3. Install Python + the `xpl` command
+# 2. Install the `xpl` command (safe to re-run any time)
 bash install.sh
 
-# 4. Open a NEW Termux session, then verify:
-xpl doctor
+# 3. Verify (new Termux session, or same session after `hash -r`):
+xpl doctor   # expect a final line: all critical checks passed
 xpl dbpath
+
+# Optional, once: shared-storage permission so bundle exports land in
+# Download/ instead of ~/.xpl_profiles/exports/ (approve the dialog;
+# the app falls back gracefully until this is granted)
+termux-setup-storage
 ```
+
+To pin a specific release instead of latest master:
+`git checkout v2.5.3` right after cloning.
 
 `install.sh` installs Python/pip if needed, then `pip install -e .`, which
 provides a real `xpl` command (from `pyproject.toml`) usable from any
@@ -85,21 +100,31 @@ source ~/.bashrc
 (Adjust `$HOME/rowreroll` if the project lives elsewhere. `xpl alias` prints
 this snippet.)
 
+### Update
+
+```bash
+cd ~/rowreroll && git pull && bash install.sh
+```
+
+Re-running `install.sh` is safe: it reinstalls the editable package,
+removes any stale `.bashrc` alias block, and verifies the command.
+
+### Uninstall
+
+```bash
+python3 -m pip uninstall xpl-manager
+# if present, delete the `# >>> RowRoll >>>` … `# <<< RowRoll <<<` block
+# from ~/.bashrc, then optionally remove your saved profiles:
+rm -rf ~/.xpl_profiles ~/rowreroll
+```
+
 ## Usage
 
 Interactive menu — just run `xpl`:
 
-```text
-▌ RowRoll  v2.5.3
-  Targets: website, aos  |  Profiles: 5  |  Active: regen_20261215_203041
-
-  1  List & Apply Profile
-  2  Full Regeneration (regen)
-  3  Backup & Restore...
-  4  Delete Profile(s)
-
-  0  Exit
-```
+<p align="center">
+  <img src="docs/rowroll-tui.png" width="480" alt="RowRoll interactive menu in Termux: List & Apply Profile, Full Regeneration (regen), Backup & Restore, Delete Profile(s), Exit">
+</p>
 
 Backup & Restore submenu: export all profiles to Download (one file),
 import/restore a bundle, or back up the current DB settings.
@@ -142,18 +167,26 @@ One-shot CLI:
 | `XPL_DB_DIR` | Directory to search for `xplex-*/xlua.db` |
 | `XPL_DOWNLOAD_DIR` | Bundle export folder (overrides Download detection) |
 | `XPL_PROFILES_DIR` | Profile store directory |
+| `XPL_REGEN_KEEP` | Newest `regen_*` profiles kept after a regen (default 20) |
 
 ## Troubleshooting
 
 - **`xpl` not found after install:** open a new Termux session (PATH/hash) or
   run `hash -r`. With the alias fallback, re-run `source ~/.bashrc`.
+- **Install ran offline / pip failed:** `install.sh` falls back to a
+  `.bashrc` alias and says so. Re-run `bash install.sh` once back online to
+  switch to the real pip-installed `xpl` command (the alias block is
+  removed automatically).
 - **Bundle landed in `~/.xpl_profiles/exports/` instead of Download:** run
   `termux-setup-storage` once and grant the permission, then export again.
 - **Database not found:** run `xpl dbpath` — it prints exactly what was
   searched. Make sure XPrivacyLua has created its database (open it once,
   restrict the game), or set `XPL_DB_PATH` explicitly.
-- **`su` prompts / hangs:** grant root to Termux in Magisk (Superuser tab).
-  `xpl doctor` distinguishes missing `su` from DB problems.
+- **`su` prompts / hangs / probe fails:** grant root to Termux in your root
+  manager (Magisk Superuser tab, APatch/KernelSU app list). `xpl doctor`
+  distinguishes three cases — `su` missing, `su` present but the root
+  probe denied (it prints the resolved `su` path), and DB problems — and
+  shows the SELinux context (e.g. `u:r:magisk:s0`) when root works.
 - **Output looked shifted/garbled (old versions):** fixed — terminal mode is
   restored after every `su` call and prompt. If a session ever looks stuck,
   close and reopen Termux once.
