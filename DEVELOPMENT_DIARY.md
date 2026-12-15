@@ -495,3 +495,20 @@ installed on this device); **deferred features, not robustness gaps**
 — BI-language toggle and README screenshot/recording. Everything else
 in the P0/P1 scope has now been executed on the target environment,
 not merely simulated.
+
+## Addendum — 2026-12-16 (last code refinements, → v2.5.3)
+
+A final critical pass ("fully robust or still refinements?") found two
+more closable code-level items, shipped in **v2.5.3** and
+device-verified: `apply_workflow` now reloads XPL best-effort when the
+DB write raises instead of leaving XPL/game stopped mid-failure (the
+pre-apply auto-snapshot remains the rollback), and the installer's
+`.bashrc` filter writes through symlinks instead of `mv`-replacing
+them (dotfiles setups; permissions preserved too). The symlink cycle
+was exercised on device end-to-end (offline fallback appends through
+the link, restore removes through the link, link intact throughout).
+CI actions were also bumped to checkout/setup-python v7, retiring the
+Node 20 deprecation annotations. After this pass the remaining items
+are exactly the hardware-bound and deferred-feature categories above —
+no known closable robustness gaps remain within reach of this
+environment.

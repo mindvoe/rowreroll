@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `DEVELOPMENT_DIARY.md`: v2.5.3 refinements (XPL reload on failed
+  apply, symlink-preserving `.bashrc` write-through) device-verified;
+  remaining open items are hardware-bound or deferred features only.
+
 ## [2.5.3] - 2026-12-16
 
 ### Fixed
