@@ -51,6 +51,16 @@ class TestInstallerStatic(unittest.TestCase):
     def test_pkg_update_retry_present(self):
         self.assertIn("pkg update -y", INSTALL_TEXT)
 
+    def test_tidy_quiet_pip_output(self):
+        # Installer output stays short and uniform: quiet pip (no
+        # requirement flood / upgrade notice) run from a clean cwd via the
+        # helper (avoids setuptools' editable-folder BuildBackendWarning),
+        # and steps use the app-wide ▌ marker instead of a second [*] style.
+        self.assertIn("pip install -q --disable-pip-version-check", INSTALL_TEXT)
+        self.assertIn("pip_install_editable", INSTALL_TEXT)
+        self.assertNotIn("[*]", INSTALL_TEXT)
+        self.assertIn("printf '▌ %s...\\n'", INSTALL_TEXT)
+
     def test_no_awk_invocation(self):
         # Regression (device-verified 2026-12-16): Termux' awk binary crashes
         # with stack corruption even on --version; install.sh must filter

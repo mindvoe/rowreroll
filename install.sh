@@ -14,7 +14,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)"
 BASHRC="$HOME/.bashrc"
 
 step() {
-    printf '[*] %s...\n' "$1"
+    printf '▌ %s...\n' "$1"
 }
 
 # Remove any RowRoll block from ~/.bashrc: both the marked block written by
@@ -90,11 +90,24 @@ if ! command -v python3 >/dev/null 2>&1 || ! python3 -m pip --version >/dev/null
 fi
 
 # --- Install RowRoll (provides the `xpl` command) -----------------------
+# Run pip quietly from an empty temp cwd: deterministic tidy output on any
+# pip/setuptools version (no "Requirement already satisfied" flood, no
+# pip upgrade notice, and no setuptools editable BuildBackendWarning,
+# which triggers when the cwd contains a folder named like the package —
+# exactly the project-root case). Real errors still print.
+pip_install_editable() {
+    local build_home rc=0
+    build_home="$(mktemp -d)"
+    (cd "$build_home" && python3 -m pip install -q --disable-pip-version-check "$@") || rc=$?
+    rm -rf "$build_home"
+    return "$rc"
+}
+
 step "Installing RowRoll (editable) into Termux Python"
 PIP_OK=""
-if python3 -m pip install -e "$SCRIPT_DIR"; then
+if pip_install_editable -e "$SCRIPT_DIR"; then
     PIP_OK=1
-elif python3 -m pip install --break-system-packages -e "$SCRIPT_DIR"; then
+elif pip_install_editable --break-system-packages -e "$SCRIPT_DIR"; then
     # PEP 668 externally-managed environments refuse the plain install.
     PIP_OK=1
     echo "▌ Installed on retry with --break-system-packages."
@@ -127,6 +140,7 @@ if [ -n "$PIP_OK" ]; then
     fi
 else
     echo "▌ pip install failed (offline?). Falling back to a ~/.bashrc alias..."
+    echo "  (pip details above; to debug manually run: python3 -m pip install -e \"$SCRIPT_DIR\")"
     # The alias runs `python3 -m xpl_manager`, which needs `rich` importable;
     # try to install it on its own so the fallback can actually start.
     python3 -m pip install rich >/dev/null 2>&1 \
