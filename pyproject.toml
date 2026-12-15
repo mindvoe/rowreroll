@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xpl-manager"
+version = "2.2.1"
+description = "XPL Profile Manager - manage XPrivacyLua spoofing profiles"
+requires-python = ">=3.10"
+dependencies = ["rich>=13"]
+
+[project.scripts]
+xpl = "xpl_manager.__main__:main"
+
+[tool.setuptools]
+packages = ["xpl_manager"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

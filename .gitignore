@@ -1,0 +1,15 @@
+# Reference projects (not part of this repo)
+MiTool-main/
+
+# Python caches / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Local test/temp artifacts and exported bundles
+.tmp-*/
+.xpl_profiles/
+*.xplbundle.json
+*.json.tmp

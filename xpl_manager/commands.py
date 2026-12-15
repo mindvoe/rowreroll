@@ -1,0 +1,277 @@
+"""CLI command implementations.
+
+Each handler takes the parsed ``argparse.Namespace``, prints via the shared
+rich console, and returns a process exit code (0 = ok). Failures raise
+:class:`~xpl_manager.database.DatabaseError` (or ``OSError``/``ValueError``),
+which ``__main__`` renders as one concise line instead of a traceback.
+"""
+
+import json
+from argparse import Namespace
+from datetime import datetime
+from pathlib import Path
+
+from .config import DIM, GREEN, MARKER, ORANGE, PACKAGE_NAME, RED, WHITE, YELLOW
+from .database import (
+    DB,
+    DatabaseError,
+    describe_db_path,
+    export_all_profiles,
+    get_active_profile,
+    import_bundle,
+    save_profile,
+    validate_profile_name,
+)
+from .devices import DEVICE_PROFILES, DEVICE_PROFILES_BY_ID
+from .generators import generate_profile
+from .shell import apply_workflow
+from .ui import confirm, console
+
+
+def _header(title: str) -> None:
+    console.print(f"\n[{ORANGE}]{MARKER}[/] [{WHITE}]{title}[/]")
+
+
+def cmd_list(args: Namespace) -> int:
+    """List all saved profiles (newest first)."""
+    profiles = DB.list()
+    if not profiles:
+        console.print(f"[{YELLOW}]No profiles found. Use 'gen' to create one.[/]")
+        return 0
+    active = get_active_profile(profiles)  # computed once, not per row
+    _header("Profiles")
+    for i, p in enumerate(profiles, 1):
+        created = p["created"]
+        if created != "?":
+            created = created[:19].replace("T", " ")
+        marker = " [ACTIVE]" if p["name"] == active else ""
+        console.print(f"  [{ORANGE}]{i}[/] {p['name']}{marker}")
+        console.print(f"      Device: {str(p.get('device', '?')):<12}  Created: {created}  Settings: {p['count']}")
+    return 0
+
+
+def _save_and_report(prof: dict) -> int:
+    path = save_profile(prof)
+    console.print(f"\n[{GREEN}]▌[/] Profile saved:")
+    console.print(f"  Name:     {prof['name']}")
+    console.print(f"  Device:   {prof['device']} (Android {prof['android']})")
+    console.print(f"  Settings: {len(prof['settings'])}")
+    console.print(f"  Path:     {path}")
+    return 0
+
+
+def cmd_gen(args: Namespace) -> int:
+    """Generate a new profile (optionally for a specific device id)."""
+    device = DEVICE_PROFILES_BY_ID.get(args.device_id) if getattr(args, "device_id", None) else None
+    return _save_and_report(generate_profile(device))
+
+
+def cmd_apply(args: Namespace) -> int:
+    """Apply a saved profile (stop/clear -> write DB -> reload XPL)."""
+    prof = DB.load(args.name)
+    if prof is None:
+        raise DatabaseError(f"Profile not found: {args.name!r} (run 'list' to see available profiles)")
+    _header("Applying Profile")
+    console.print(f"  Name:     {prof.name}")
+    console.print(f"  Settings: {len(prof.settings)}")
+    if not args.no_confirm:
+        if not confirm("Apply this profile?"):
+            console.print(f"[{YELLOW}]Cancelled[/]")
+            return 1
+    apply_workflow(prof.settings)
+    console.print(f"[{GREEN}]▌[/] Profile applied successfully!")
+    return 0
+
+
+def cmd_regen(args: Namespace) -> int:
+    """Full regeneration: new random profile, saved first, then applied."""
+    _header("Full Account Regeneration")
+    device = DEVICE_PROFILES_BY_ID.get(args.device_id) if getattr(args, "device_id", None) else None
+    prof = generate_profile(device, name="regen_" + datetime.now().strftime("%Y%m%d_%H%M%S"))
+    path = save_profile(prof)  # save first so the profile survives an apply failure
+    console.print(f"[{GREEN}]▌[/] Generated and saved: {path}")
+    apply_workflow(prof["settings"])
+    console.print(f"[{GREEN}]▌[/] Regeneration complete! New profile: {prof['name']}")
+    return 0
+
+
+def cmd_verify(args: Namespace) -> int:
+    """Verify the assignments table."""
+    rows = DB.verify_assignments()
+    _header(f"Hook Assignments (Package: {PACKAGE_NAME})")
+    if not rows:
+        console.print(f"[{YELLOW}]No assignments found for this package.[/]")
+        return 0
+    for hook, value in rows:
+        console.print(f"  {hook}")
+        console.print(f"      -> {value}")
+    console.print(f"[{GREEN}]Total: {len(rows)} hooks assigned[/]")
+    return 0
+
+
+def cmd_backup(args: Namespace) -> int:
+    """Backup current DB settings to a profile file."""
+    path = DB.backup(args.name)
+    console.print(f"[{GREEN}]▌[/] Backup saved: {path}")
+    return 0
+
+
+def cmd_current(args: Namespace) -> int:
+    """Show current DB settings."""
+    settings = DB.get_settings()
+    _header(f"Current Settings (Package: {PACKAGE_NAME})")
+    console.print(f"  Total: {len(settings)} settings")
+    for key in sorted(settings):
+        console.print(f"  {key} = {settings[key]}")
+    return 0
+
+
+def cmd_devices(args: Namespace) -> int:
+    """List available device profiles."""
+    _header("Available Device Profiles")
+    for d in DEVICE_PROFILES:
+        console.print(f"  {d.id}: {d.manufacturer} {d.model} ({d.soc})")
+        console.print(f"      Android: {','.join(d.builds)}")
+    return 0
+
+
+def cmd_dbpath(args: Namespace) -> int:
+    """Show the resolved xlua.db path and how it was found (diagnostics)."""
+    try:
+        path, source = describe_db_path()
+    except DatabaseError as exc:
+        console.print(f"[bold red]{exc}[/]")
+        return 2
+    _header("XPL Database Path")
+    console.print(f"  Path:   {path}")
+    console.print(f"  Source: {source}")
+    console.print(f"  [{DIM}]Override anytime with XPL_DB_PATH=<file> or XPL_DB_DIR=<dir>.[/]")
+    return 0
+
+
+def cmd_export_all(args: Namespace) -> int:
+    """Export ALL profiles into one bundle file (default: Download folder)."""
+    path, count = export_all_profiles(getattr(args, "out", None))
+    console.print(f"[{GREEN}]▌[/] Exported {count} profile(s) to: {path}")
+    return 0
+
+
+def cmd_import_bundle(args: Namespace) -> int:
+    """Restore profiles from a bundle file (or a legacy single-profile JSON)."""
+    result = import_bundle(args.file, on_conflict=args.on_conflict)
+    _header("Bundle Import")
+    for name in result["imported"]:
+        note = f" (was: {', '.join(k for k, v in result['renamed'].items() if v == name)})" if name in result["renamed"].values() else ""
+        console.print(f"  [{GREEN}]Imported:[/] {name}{note}")
+    for name in result["skipped"]:
+        console.print(f"  [{YELLOW}]Skipped (exists):[/] {name}")
+    for error in result["errors"]:
+        console.print(f"  [{RED}]▌[/] {error}")
+    console.print(
+        f"[{GREEN}]Done: {len(result['imported'])} imported, "
+        f"{len(result['skipped'])} skipped, {len(result['errors'])} error(s)[/]"
+    )
+    return 1 if result["errors"] else 0
+
+
+def cmd_export(args: Namespace) -> int:
+    """Export a profile to a JSON file (default: <name>_export.json)."""
+    prof = DB.load(args.name)
+    if prof is None:
+        raise DatabaseError(f"Profile not found: {args.name!r}")
+    out = Path(args.out or f"{prof.name}_export.json")
+    if out.parent and str(out.parent) not in ("", "."):
+        out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(prof.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    console.print(f"[{GREEN}]▌[/] Exported to: {out}")
+    return 0
+
+
+def cmd_import(args: Namespace) -> int:
+    """Import a profile JSON file into the profile store."""
+    source = Path(args.file)
+    if not source.is_file():
+        raise DatabaseError(f"Import file not found: {source}")
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise DatabaseError(f"Invalid JSON in {source}: {exc}") from exc
+    if not isinstance(data, dict) or "settings" not in data:
+        raise DatabaseError("Invalid profile format: expected a JSON object with a 'settings' object")
+    if not isinstance(data["settings"], dict):
+        raise DatabaseError("Invalid profile format: 'settings' must be an object")
+    name = args.name or str(data.get("name") or source.stem)
+    data["name"] = validate_profile_name(name.strip())
+    data["created"] = datetime.now().isoformat(timespec="seconds")
+    path = save_profile(data)
+    console.print(f"[{GREEN}]▌[/] Imported: {data['name']} -> {path}")
+    return 0
+
+
+def cmd_delete(args: Namespace) -> int:
+    """Delete one or more saved profiles."""
+    deleted = 0
+    for name in args.names:
+        if DB.delete(name):
+            console.print(f"  [{GREEN}]Deleted:[/] {name}")
+            deleted += 1
+        else:
+            console.print(f"  [{YELLOW}]Not found:[/] {name}")
+    console.print(f"[{GREEN}]Done! Deleted {deleted} profile(s)[/]")
+    return 0 if deleted == len(args.names) else 1
+
+
+#: Copy-paste block for Termux ~/.bashrc. Uses $HOME/massxpl by default; if the
+#: project lives elsewhere in Termux, change that one path (or use $PWD, see
+#: the dynamic variant printed by `cmd_alias` docs). PYTHONPATH makes `xpl`
+#: work from any directory, not only from the project root.
+TERMUX_BASHRC_SNIPPET: str = """\
+# --- XPL Profile Manager (Termux) ---
+cat >> ~/.bashrc <<'EOF'
+
+# XPL Profile Manager
+export XPL_HOME="$HOME/massxpl"
+alias xpl='PYTHONPATH="$XPL_HOME${PYTHONPATH:+:$PYTHONPATH}" python3 -m xpl_manager'
+EOF
+
+source ~/.bashrc
+xpl --help
+"""
+
+
+def cmd_alias(args: Namespace) -> int:
+    """Print the Termux ~/.bashrc snippet that installs the `xpl` command."""
+    _header("Termux: add `xpl` to ~/.bashrc")
+    console.print(
+        "Run this in Termux (adjust $HOME/massxpl if the project is elsewhere):"
+    )
+    console.print(TERMUX_BASHRC_SNIPPET)
+    console.print(
+        f"[{DIM}]Only works in interactive shells (aliases don't apply to scripts). "
+        "If your project folder has a different path, replace $HOME/massxpl above.[/]"
+    )
+    return 0
+
+
+#: Commands that need a reachable xlua.db (checked in __main__ before dispatch).
+DB_COMMANDS = frozenset({"apply", "regen", "verify", "backup", "current"})
+
+#: (handler, help text) in display order — consumed by __main__.build_parser.
+COMMANDS: dict[str, tuple] = {
+    "list": (cmd_list, "List saved profiles"),
+    "gen": (cmd_gen, "Generate a new profile"),
+    "apply": (cmd_apply, "Apply a saved profile"),
+    "regen": (cmd_regen, "Full regen: new profile, save, apply"),
+    "verify": (cmd_verify, "Verify assignments table"),
+    "backup": (cmd_backup, "Back up current DB settings"),
+    "current": (cmd_current, "Show current DB settings"),
+    "devices": (cmd_devices, "List available device profiles"),
+    "dbpath": (cmd_dbpath, "Show resolved xlua.db path (auto-discovery diagnostics)"),
+    "export": (cmd_export, "Export a profile to a JSON file"),
+    "export-all": (cmd_export_all, "Export ALL profiles in one bundle file (Download folder)"),
+    "backup-all": (cmd_export_all, "Alias of export-all"),
+    "import": (cmd_import, "Import a profile from a JSON file"),
+    "import-bundle": (cmd_import_bundle, "Restore profiles from a bundle file"),
+    "delete": (cmd_delete, "Delete profile(s)"),
+    "alias": (cmd_alias, "Print bashrc aliases"),
+}
