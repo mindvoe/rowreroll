@@ -190,6 +190,8 @@ One-shot CLI:
 - **Output looked shifted/garbled (old versions):** fixed — terminal mode is
   restored after every `su` call and prompt. If a session ever looks stuck,
   close and reopen Termux once.
+- **Still broken:** please open a [bug report](https://github.com/mindvoe/rowreroll/issues/new?template=bug_report.yml)
+  with your `xpl doctor` output — it is the fastest path to a fix.
 
 ## Development
 

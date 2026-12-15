@@ -1,0 +1,63 @@
+name: Bug report
+description: Report a problem with RowRoll on your device
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The single most useful thing you can include is
+        the output of `xpl doctor` — it captures your Python version, root
+        probe result (incl. SELinux context), detected game variant, database
+        path/readability, and profile store state in a few lines.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: xpl doctor output
+      description: Full output of `xpl doctor` (and `xpl dbpath` if the database is involved).
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android version
+      placeholder: e.g. Galaxy A53, Android 14
+    validations:
+      required: true
+  - type: dropdown
+    id: root
+    attributes:
+      label: Root solution
+      options:
+        - Magisk
+        - APatch
+        - KernelSU
+        - Kitsune (Magisk fork)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: variant
+    attributes:
+      label: Game variant
+      options:
+        - ".website (direct APK)"
+        - ".aos (Play Store)"
+        - Both installed
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened?
+      description: Steps to reproduce, what you expected, and what happened instead. Include the exact command (e.g. `xpl regen`) and any error text.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: RowRoll version
+      description: First line of `xpl --help`, or `git -C ~/rowreroll rev-parse --short HEAD`.
+      placeholder: e.g. v2.5.3
