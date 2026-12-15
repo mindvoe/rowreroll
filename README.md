@@ -1,5 +1,9 @@
 # ▌ RowRoll
 
+[![CI](https://github.com/mindvoe/rowreroll/actions/workflows/test.yml/badge.svg)](https://github.com/mindvoe/rowreroll/actions/workflows/test.yml)
+[![Version](https://img.shields.io/github/v/tag/mindvoe/rowreroll?label=version&color=blue)](https://github.com/mindvoe/rowreroll/releases)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
+
 Guest identities, rerolled in one tap.
 
 RowRoll creates a fresh spoofed device identity for the **Ragnarok World**
@@ -22,6 +26,9 @@ identity every reroll.
   (the UUID differs per install). Override with `XPL_DB_PATH` / `XPL_DB_DIR`.
 - **Auto-snapshots** — before every apply/reroll, the current DB settings are
   saved as `autosnap_<timestamp>` (newest 5 kept) for one-step rollback.
+- **Regen housekeeping** — after each successful reroll only the newest 20
+  `regen_*` profiles are kept (`XPL_REGEN_KEEP` overrides); older superseded
+  identities are pruned with a printed note.
 - **Bundle backup/restore** — export *all* profiles into a single
   `*.xplbundle.json` in your Download folder; restore later with
   rename/skip/overwrite conflict handling.
@@ -107,6 +114,8 @@ One-shot CLI:
 | `xpl apply <name> [-y]` | Apply a saved profile |
 | `xpl list` | List profiles (`[ACTIVE]` = matches current DB) |
 | `xpl delete <name>...` | Delete profile(s) |
+| `xpl rename <name> <new_name>` | Rename a profile (settings/timestamp preserved) |
+| `xpl duplicate <name> [new_name]` | Duplicate a profile (default `<name>_copy`) |
 | `xpl export-all` / `xpl backup-all` | All profiles → one bundle file in Download |
 | `xpl import-bundle <file> [--on-conflict rename\|skip\|overwrite]` | Restore a bundle |
 | `xpl backup [name]` | Snapshot current DB settings to a profile |
