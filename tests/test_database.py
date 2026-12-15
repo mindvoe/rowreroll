@@ -17,6 +17,7 @@ from xpl_manager.database import (
     detect_installed_packages,
     get_active_profile,
     get_target_package,
+    probe_root,
     prune_snapshots,
     sql_literal,
     target_packages,
@@ -224,6 +225,28 @@ class TestWindowsSqliteBackend(ProfileStoreTestCase):
                     hooks["PrivacyEx.MediaDrm.getPropertyByteArray"],
                     prof["settings"]["unique.drm.id"],
                 )
+
+
+class TestProbeRoot(unittest.TestCase):
+    def _completed(self, stdout, returncode=0):
+        return subprocess.CompletedProcess(args=["su", "-c", "id"], returncode=returncode, stdout=stdout, stderr="")
+
+    def test_probe_root_returns_id_output_on_uid0(self):
+        out = "uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0"
+        with mock.patch.object(dbmod, "run_root", return_value=self._completed(out)):
+            self.assertEqual(probe_root(), out)
+
+    def test_probe_root_none_when_su_denied(self):
+        with mock.patch.object(dbmod, "run_root", return_value=self._completed("", returncode=1)):
+            self.assertIsNone(probe_root())
+
+    def test_probe_root_none_when_su_times_out(self):
+        with mock.patch.object(dbmod, "run_root", side_effect=DatabaseError("Command timed out: id")):
+            self.assertIsNone(probe_root())
+
+    def test_probe_root_none_when_output_not_root(self):
+        with mock.patch.object(dbmod, "run_root", return_value=self._completed("uid=10059(u0_a59)")):
+            self.assertIsNone(probe_root())
 
 
 if __name__ == "__main__":

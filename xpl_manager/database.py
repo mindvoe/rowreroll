@@ -109,6 +109,24 @@ def run_root(cmd: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
     return result
 
 
+def probe_root(timeout: int = 15) -> str | None:
+    """Probe whether `su` actually grants root, by running `id` as root.
+
+    Returns the `id` output on success (it contains ``uid=0`` and usually a
+    SELinux ``context=…`` identifying the root solution, e.g.
+    ``u:r:magisk:s0``), or None when su is missing, denied, or times out
+    (e.g. a grant prompt nobody answered). Checking only that the `su`
+    binary exists would overclaim "root available" on setups where the
+    binary is present but the grant is not (APatch/KernelSU/denied Magisk).
+    """
+    try:
+        result = run_root("id", timeout=timeout)
+    except DatabaseError:
+        return None
+    out = (result.stdout or "").strip()
+    return out if result.returncode == 0 and "uid=0" in out else None
+
+
 # ---------------------------------------------------------------------------
 # Database path resolution.
 #

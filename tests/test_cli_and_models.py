@@ -85,21 +85,47 @@ class TestDoctor(unittest.TestCase):
         args = build_parser().parse_args(["doctor"])
         self.assertEqual(args.command, "doctor")
 
-    def test_doctor_passes_with_mocked_healthy_env(self):
-        import tempfile
+    def _doctor_env(self, td, probe_root):
         from pathlib import Path
 
+        return (
+            mock.patch.object(commands, "describe_db_path", return_value=("/data/misc/xplex-x/xlua.db", "auto-discovery")),
+            mock.patch.object(commands, "detect_installed_packages", return_value=["com.ggv.roworldsea.website"]),
+            mock.patch.object(commands.DB, "get_settings", return_value={"a": "1"}),
+            mock.patch.object(commands.DB, "list", return_value=[{"name": "p1"}]),
+            mock.patch.object(commands, "resolve_download_dir", return_value=Path(td)),
+            mock.patch.object(commands, "is_windows", return_value=False),
+            mock.patch.object(commands.shutil, "which", return_value="/usr/bin/su"),
+            mock.patch.object(commands, "probe_root", return_value=probe_root),
+        )
+
+    def test_doctor_passes_with_mocked_healthy_env(self):
+        import tempfile
+
         with tempfile.TemporaryDirectory() as td:
-            with (
-                mock.patch.object(commands, "describe_db_path", return_value=("/data/misc/xplex-x/xlua.db", "auto-discovery")),
-                mock.patch.object(commands, "detect_installed_packages", return_value=["com.ggv.roworldsea.website"]),
-                mock.patch.object(commands.DB, "get_settings", return_value={"a": "1"}),
-                mock.patch.object(commands.DB, "list", return_value=[{"name": "p1"}]),
-                mock.patch.object(commands, "resolve_download_dir", return_value=Path(td)),
-                mock.patch.object(commands, "is_windows", return_value=False),
-                mock.patch.object(commands.shutil, "which", return_value="/usr/bin/su"),
-            ):
+            patchers = self._doctor_env(td, "uid=0(root) gid=0(root) context=u:r:magisk:s0")
+            for patcher in patchers:
+                patcher.start()
+            try:
                 self.assertEqual(commands.cmd_doctor(Namespace()), 0)
+            finally:
+                for patcher in reversed(patchers):
+                    patcher.stop()
+
+    def test_doctor_fails_when_root_probe_denied(self):
+        # su binary exists but grants no root (APatch/KernelSU/denied Magisk):
+        # doctor must fail even when everything else is healthy.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            patchers = self._doctor_env(td, None)
+            for patcher in patchers:
+                patcher.start()
+            try:
+                self.assertEqual(commands.cmd_doctor(Namespace()), 1)
+            finally:
+                for patcher in reversed(patchers):
+                    patcher.stop()
 
     def test_doctor_fails_when_db_missing(self):
         with mock.patch.object(commands, "describe_db_path", side_effect=DatabaseError("not found")):

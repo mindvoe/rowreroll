@@ -24,6 +24,7 @@ from .database import (
     get_target_package,
     import_bundle,
     is_windows,
+    probe_root,
     resolve_download_dir,
     save_profile,
     validate_profile_name,
@@ -174,13 +175,21 @@ def cmd_doctor(args: Namespace) -> int:
     else:
         warn(f"Terminal {console.width} cols • stdout {encoding} (UTF-8 recommended)")
 
-    # Root / platform backend
+    # Root / platform backend: presence of the `su` binary is not enough —
+    # probe an actual root `id` so a present-but-ungranted su (the classic
+    # APatch/KernelSU/denied-Magisk trap) is reported truthfully. The id
+    # output's SELinux context also identifies the root solution at a glance.
     if is_windows():
         warn("Windows dev mode (no su; local DB file backend)")
     elif shutil.which("su"):
-        ok("su found (root available)")
+        root_id = probe_root()
+        if root_id is None:
+            fail("su found but root probe failed — grant root to Termux in your root manager")
+        else:
+            context = root_id.split("context=", 1)[-1].strip() if "context=" in root_id else ""
+            ok(f"su root probe passed ({context})" if context else "su root probe passed")
     else:
-        fail("su not found — run inside Termux with Magisk/root granted")
+        fail("su not found — run inside Termux with a root manager (Magisk/APatch/KernelSU) granted")
 
     # Installed game variants (.website / .aos are identical builds)
     detected = detect_installed_packages()
