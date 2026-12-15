@@ -285,3 +285,18 @@ git push origin master --tags
 gh run watch <id> --exit-status        # CI must be green
 gh release create vX.Y.Z --generate-notes
 ```
+
+## Addendum — 2026-12-15 (after v2.4.1)
+
+- The parent project folder was renamed `massxpl` → `rowreroll` (local
+  Windows folder and Termux home folder alike) to match the repo name.
+  This is a filesystem-only change: the git remote, profiles
+  (`~/.xpl_profiles`), and bundles are unaffected. On Termux, the
+  `.bashrc` snippet's `XPL_HOME` was updated to `$HOME/rowreroll` (the
+  snippet/README now default to that path), or the package was reinstalled
+  editable (`pip install -e .`) if the pip path was in use.
+- The Python package itself (`xpl_manager/`) was deliberately **not**
+  renamed yet — that stays Phase 2 for a future major release, with the
+  `python3 -m xpl_manager` invocation updated in the same step.
+- Development continues in a fresh chat session from this diary as the
+  handoff document; next work starts at P0 in the roadmap above.

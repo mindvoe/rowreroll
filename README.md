@@ -45,9 +45,9 @@ identity every reroll.
 # 1. Shared-storage permission (one time; approve the system dialog)
 termux-setup-storage
 
-# 2. Put this project folder somewhere stable, e.g. ~/massxpl
+# 2. Put this project folder somewhere stable, e.g. ~/rowreroll
 #    (the folder containing pyproject.toml and install.sh), then:
-cd ~/massxpl
+cd ~/rowreroll
 
 # 3. Install Python + the `xpl` command
 bash install.sh
@@ -66,13 +66,13 @@ alias instead — or add it manually:
 cat >> ~/.bashrc <<'EOF'
 
 # RowRoll
-export XPL_HOME="$HOME/massxpl"
+export XPL_HOME="$HOME/rowreroll"
 alias xpl='PYTHONPATH="$XPL_HOME${PYTHONPATH:+:$PYTHONPATH}" python3 -m xpl_manager'
 EOF
 source ~/.bashrc
 ```
 
-(Adjust `$HOME/massxpl` if the project lives elsewhere. `xpl alias` prints
+(Adjust `$HOME/rowreroll` if the project lives elsewhere. `xpl alias` prints
 this snippet.)
 
 ## Usage
@@ -149,7 +149,7 @@ One-shot CLI:
 ## Development
 
 ```text
-massxpl/
+rowreroll/
 ├── pyproject.toml          # package metadata, `xpl` entry point
 ├── install.sh              # Termux installer
 ├── xpl_manager/            # the app (config, models, devices, generators,

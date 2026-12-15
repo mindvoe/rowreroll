@@ -314,7 +314,7 @@ def cmd_delete(args: Namespace) -> int:
     return 0 if deleted == len(args.names) else 1
 
 
-#: Copy-paste block for Termux ~/.bashrc. Uses $HOME/massxpl by default; if the
+#: Copy-paste block for Termux ~/.bashrc. Uses $HOME/rowreroll by default; if the
 #: project lives elsewhere in Termux, change that one path (or use $PWD, see
 #: the dynamic variant printed by `cmd_alias` docs). PYTHONPATH makes `xpl`
 #: work from any directory, not only from the project root.
@@ -323,7 +323,7 @@ TERMUX_BASHRC_SNIPPET: str = """\
 cat >> ~/.bashrc <<'EOF'
 
 # RowRoll
-export XPL_HOME="$HOME/massxpl"
+export XPL_HOME="$HOME/rowreroll"
 alias xpl='PYTHONPATH="$XPL_HOME${PYTHONPATH:+:$PYTHONPATH}" python3 -m xpl_manager'
 EOF
 
@@ -336,12 +336,12 @@ def cmd_alias(args: Namespace) -> int:
     """Print the Termux ~/.bashrc snippet that installs the `xpl` command."""
     _header("Termux: add `xpl` to ~/.bashrc")
     console.print(
-        "Run this in Termux (adjust $HOME/massxpl if the project is elsewhere):"
+        "Run this in Termux (adjust $HOME/rowreroll if the project is elsewhere):"
     )
     console.print(TERMUX_BASHRC_SNIPPET)
     console.print(
         f"[{DIM}]Only works in interactive shells (aliases don't apply to scripts). "
-        "If your project folder has a different path, replace $HOME/massxpl above.[/]"
+        "If your project folder has a different path, replace $HOME/rowreroll above.[/]"
     )
     return 0
 

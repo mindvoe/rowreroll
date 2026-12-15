@@ -9,6 +9,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 - `DEVELOPMENT_DIARY.md` — full development log and next-steps roadmap.
 
+### Changed
+
+- Default Termux project path in README/`xpl alias` snippet changed from
+  `$HOME/massxpl` to `$HOME/rowreroll` (parent folder renamed to match repo).
+
 ## [2.4.1] - 2026-12-15
 
 ### Added

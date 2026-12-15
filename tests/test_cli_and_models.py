@@ -70,7 +70,7 @@ class TestArgparse(unittest.TestCase):
 
     def test_termux_bashrc_snippet_installs_xpl_alias(self):
         self.assertIn("cat >> ~/.bashrc <<'EOF'", TERMUX_BASHRC_SNIPPET)
-        self.assertIn('export XPL_HOME="$HOME/massxpl"', TERMUX_BASHRC_SNIPPET)
+        self.assertIn('export XPL_HOME="$HOME/rowreroll"', TERMUX_BASHRC_SNIPPET)
         self.assertIn("alias xpl='PYTHONPATH=", TERMUX_BASHRC_SNIPPET)
         self.assertIn("python3 -m xpl_manager", TERMUX_BASHRC_SNIPPET)
         self.assertIn("source ~/.bashrc", TERMUX_BASHRC_SNIPPET)
