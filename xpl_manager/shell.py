@@ -141,5 +141,15 @@ def apply_workflow(settings: dict[str, str]) -> None:
         return
     pre_apply_workflow()
     _snapshot_current()
-    DB.apply(settings)
+    try:
+        DB.apply(settings)
+    except BaseException:
+        # Never leave XPL/game stopped because the write failed: reload
+        # best-effort (XPL then serves the pre-apply state, from which the
+        # auto-snapshot can roll back), then let the original error fly.
+        try:
+            post_apply_workflow()
+        except Exception as reload_exc:  # noqa: BLE001 - must not mask the real failure
+            logger.warning("XPL reload after failed apply also failed: %s", reload_exc)
+        raise
     post_apply_workflow()

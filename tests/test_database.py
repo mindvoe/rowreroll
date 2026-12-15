@@ -265,5 +265,58 @@ class TestProbeRoot(unittest.TestCase):
             self.assertIsNone(probe_root())
 
 
+class TestApplyWorkflowFailureReload(unittest.TestCase):
+    """A failed DB write must still reload XPL (never leave it stopped)."""
+
+    def _patch_workflow(self, apply_side_effect=None, post_side_effect=None):
+        return (
+            mock.patch.object(shellmod, "is_windows", return_value=False),
+            mock.patch.object(shellmod, "pre_apply_workflow"),
+            mock.patch.object(shellmod, "_snapshot_current"),
+            mock.patch.object(shellmod.DB, "apply", side_effect=apply_side_effect),
+            mock.patch.object(shellmod, "post_apply_workflow", side_effect=post_side_effect),
+        )
+
+    def test_success_path_runs_pre_apply_post_in_order(self):
+        pre, snap, apply_mock, post = None, None, None, None
+        patchers = self._patch_workflow()
+        started = [p.start() for p in patchers]
+        try:
+            _, pre, snap, apply_mock, post = started
+            apply_workflow({"a": "1"})
+        finally:
+            for p in reversed(patchers):
+                p.stop()
+        pre.assert_called_once_with()
+        snap.assert_called_once_with()
+        apply_mock.assert_called_once_with({"a": "1"})
+        post.assert_called_once_with()
+
+    def test_failed_apply_still_reloads_and_propagates(self):
+        patchers = self._patch_workflow(apply_side_effect=DatabaseError("disk full"))
+        started = [p.start() for p in patchers]
+        try:
+            post = started[-1]
+            with self.assertRaises(DatabaseError):
+                apply_workflow({"a": "1"})
+        finally:
+            for p in reversed(patchers):
+                p.stop()
+        post.assert_called_once_with()
+
+    def test_reload_failure_does_not_mask_apply_failure(self):
+        patchers = self._patch_workflow(
+            apply_side_effect=DatabaseError("disk full"),
+            post_side_effect=RuntimeError("am failed"),
+        )
+        started = [p.start() for p in patchers]
+        try:
+            with self.assertRaises(DatabaseError):
+                apply_workflow({"a": "1"})
+        finally:
+            for p in reversed(patchers):
+                p.stop()
+
+
 if __name__ == "__main__":
     unittest.main()
