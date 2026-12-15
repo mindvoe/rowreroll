@@ -1,0 +1,3 @@
+# install.sh runs under Termux bash; CRLF would break its shebang
+# ("bad interpreter") on some checkouts, so force LF everywhere.
+install.sh text eol=lf

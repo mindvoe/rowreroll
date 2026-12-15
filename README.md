@@ -65,9 +65,10 @@ alias instead — or add it manually:
 ```bash
 cat >> ~/.bashrc <<'EOF'
 
-# RowRoll
+# >>> RowRoll >>>
 export XPL_HOME="$HOME/rowreroll"
 alias xpl='PYTHONPATH="$XPL_HOME${PYTHONPATH:+:$PYTHONPATH}" python3 -m xpl_manager'
+# <<< RowRoll <<<
 EOF
 source ~/.bashrc
 ```

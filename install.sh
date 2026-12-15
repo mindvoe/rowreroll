@@ -2,57 +2,132 @@
 # RowRoll installer for Termux.
 # Usage (from the project folder, which contains pyproject.toml):
 #   bash install.sh
+#
+# Installs Python/pip if needed, then `pip install -e .` (real `xpl` command).
+# If pip fails (e.g. offline), falls back to an idempotent ~/.bashrc alias
+# block. Safe to re-run: exactly one marked block is kept, and a successful
+# pip install removes stale blocks so the alias can never shadow the
+# installed `xpl` binary in new interactive shells.
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)"
+BASHRC="$HOME/.bashrc"
 
 step() {
     printf '[*] %s...\n' "$1"
 }
 
-# --- Shared storage permission (needed for Download bundle exports) ---
+# Remove any RowRoll block from ~/.bashrc: both the marked block written by
+# this script (`# >>> RowRoll >>>` ... `# <<< RowRoll <<<`) and the legacy
+# unmarked block (`# RowRoll` header + XPL_HOME export + alias line) from
+# older `xpl alias` snippets. Returns 0 only if the file actually changed.
+remove_bashrc_block() {
+    [ -f "$BASHRC" ] || return 1
+    grep -qE '^# (>>> RowRoll >>>|RowRoll *)$' "$BASHRC" 2>/dev/null || return 1
+    local tmp
+    tmp="$(mktemp)"
+    awk '
+        /^# >>> RowRoll >>>/         {skip=1; next}
+        skip && /^# <<< RowRoll <<</  {skip=0; next}
+        skip                         {next}
+        /^# RowRoll *$/              {legacy=1; next}
+        legacy && /^export XPL_HOME=/ {next}
+        legacy && /^alias xpl=/       {legacy=0; next}
+        legacy                       {legacy=0}
+        {print}
+    ' "$BASHRC" > "$tmp" || { rm -f "$tmp"; return 1; }
+    cp "$BASHRC" "$BASHRC.rowroll-bak" 2>/dev/null || true
+    mv "$tmp" "$BASHRC" || { rm -f "$tmp"; return 1; }
+}
+
+# --- Shared storage permission (only needed for Download bundle exports) ---
+# Not fatal: the app falls back to ~/.xpl_profiles/exports/ without it, so a
+# fresh clone can install first and grant storage whenever convenient.
 if [ ! -d "$HOME/storage" ]; then
-    echo "▌ Shared storage permission not granted yet."
-    echo "  Run this once, approve the system dialog, then rerun install.sh:"
+    echo "▌ Shared storage not granted yet (optional, not blocking install)."
+    echo "  Bundle exports will fall back to ~/.xpl_profiles/exports/ until"
+    echo "  you run this once and approve the system dialog:"
     echo "    termux-setup-storage"
-    exit 1
 fi
 
 # --- Python + pip -------------------------------------------------------
-if command -v pkg >/dev/null 2>&1; then
-    step "Installing Python and pip"
-    pkg install -y python python-pip
-else
-    echo "▌ 'pkg' not found (this installer targets Termux)."
-    echo "  Install Python 3.10+ and pip with your package manager, then run:"
-    echo "    python3 -m pip install -e \"$SCRIPT_DIR\""
-    exit 1
+# Termux ships pip as the separate `python-pip` package (--without-ensurepip),
+# so install both when either is missing. If python3+pip already work, `pkg`
+# is not needed at all (also keeps this script runnable off-Termux).
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -m pip --version >/dev/null 2>&1; then
+    if command -v pkg >/dev/null 2>&1; then
+        step "Installing Python and pip"
+        pkg install -y python python-pip
+    else
+        echo "▌ Python 3.10+ with pip not found and 'pkg' is unavailable."
+        echo "  Install Python 3.10+ and pip with your package manager, then run:"
+        echo "    python3 -m pip install -e \"$SCRIPT_DIR\""
+        exit 1
+    fi
 fi
 
 # --- Install RowRoll (provides the `xpl` command) -----------------------
 step "Installing RowRoll (editable) into Termux Python"
+PIP_OK=""
 if python3 -m pip install -e "$SCRIPT_DIR"; then
-    echo "▌ Installed: xpl command is available (open a new Termux session)."
-else
-    echo "▌ pip install failed (offline?). Falling back to a ~/.bashrc alias..."
-    {
-        echo ""
-        echo "# RowRoll"
-        printf 'export XPL_HOME="%s"\n' "$SCRIPT_DIR"
-        printf '%s\n' "alias xpl='PYTHONPATH=\"\$XPL_HOME\${PYTHONPATH:+:\$PYTHONPATH}\" python3 -m xpl_manager'"
-    } >> "$HOME/.bashrc"
-    echo "  Fallback alias added to ~/.bashrc. Run: source ~/.bashrc"
+    PIP_OK=1
+elif python3 -m pip install --break-system-packages -e "$SCRIPT_DIR"; then
+    # PEP 668 externally-managed environments refuse the plain install.
+    PIP_OK=1
+    echo "▌ Installed on retry with --break-system-packages."
 fi
 
-# --- Verify --------------------------------------------------------------
-if command -v xpl >/dev/null 2>&1; then
-    if xpl --help >/dev/null 2>&1; then
-        echo "▌ Verified: xpl responds."
+if [ -n "$PIP_OK" ]; then
+    # A leftover .bashrc alias would shadow the installed `xpl` binary in
+    # every new interactive shell — remove stale blocks from earlier setups.
+    if remove_bashrc_block; then
+        echo "▌ Removed stale RowRoll alias from ~/.bashrc."
+    fi
+    echo "▌ Installed: xpl command is available (open a new Termux session)."
+
+    # --- Verify ----------------------------------------------------------
+    hash -r 2>/dev/null || true
+    if command -v xpl >/dev/null 2>&1; then
+        if xpl --help >/dev/null 2>&1; then
+            echo "▌ Verified: xpl responds."
+        else
+            echo "▌ xpl found but --help failed; run 'xpl doctor' in a new session for details."
+        fi
+    elif [ -n "${PREFIX:-}" ] && [ -x "$PREFIX/bin/xpl" ]; then
+        if "$PREFIX/bin/xpl" --help >/dev/null 2>&1; then
+            echo "▌ Verified: $PREFIX/bin/xpl responds."
+        else
+            echo "▌ $PREFIX/bin/xpl found but --help failed; run 'xpl doctor' in a new session."
+        fi
     else
-        echo "▌ xpl found but --help failed; run 'xpl doctor' in a new session for details."
+        echo "▌ xpl not on PATH yet in this shell; open a new Termux session."
     fi
 else
-    echo "▌ xpl not on PATH yet in this shell; open a new Termux session."
+    echo "▌ pip install failed (offline?). Falling back to a ~/.bashrc alias..."
+    # The alias runs `python3 -m xpl_manager`, which needs `rich` importable;
+    # try to install it on its own so the fallback can actually start.
+    python3 -m pip install rich >/dev/null 2>&1 \
+        || python3 -m pip install --break-system-packages rich >/dev/null 2>&1 \
+        || true
+    touch "$BASHRC"
+    remove_bashrc_block || true
+    {
+        echo ""
+        echo "# >>> RowRoll >>>"
+        printf 'export XPL_HOME="%s"\n' "$SCRIPT_DIR"
+        printf '%s\n' "alias xpl='PYTHONPATH=\"\$XPL_HOME\${PYTHONPATH:+:\$PYTHONPATH}\" python3 -m xpl_manager'"
+        echo "# <<< RowRoll <<<"
+    } >> "$BASHRC"
+    # Verify the fallback the same way the alias would run it (aliases are
+    # not expanded in this non-interactive shell, so test the command itself).
+    if PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m xpl_manager --help >/dev/null 2>&1; then
+        echo "  Fallback alias verified (xpl_manager starts from $SCRIPT_DIR)."
+    else
+        echo "  WARNING: alias added but xpl_manager does not start yet (missing"
+        echo "  dependency such as 'rich' while offline?). When back online run:"
+        echo "    python3 -m pip install rich"
+    fi
+    echo "  Run: source ~/.bashrc"
 fi
 
 echo ""

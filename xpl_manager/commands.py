@@ -317,14 +317,17 @@ def cmd_delete(args: Namespace) -> int:
 #: Copy-paste block for Termux ~/.bashrc. Uses $HOME/rowreroll by default; if the
 #: project lives elsewhere in Termux, change that one path (or use $PWD, see
 #: the dynamic variant printed by `cmd_alias` docs). PYTHONPATH makes `xpl`
-#: work from any directory, not only from the project root.
+#: work from any directory, not only from the project root. The block is
+#: wrapped in `# >>> RowRoll >>>` markers so install.sh can later remove or
+#: replace it idempotently (a stale alias would shadow a pip-installed `xpl`).
 TERMUX_BASHRC_SNIPPET: str = """\
 # --- RowRoll (Termux) ---
 cat >> ~/.bashrc <<'EOF'
 
-# RowRoll
+# >>> RowRoll >>>
 export XPL_HOME="$HOME/rowreroll"
 alias xpl='PYTHONPATH="$XPL_HOME${PYTHONPATH:+:$PYTHONPATH}" python3 -m xpl_manager'
+# <<< RowRoll <<<
 EOF
 
 source ~/.bashrc
