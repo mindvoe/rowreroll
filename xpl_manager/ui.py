@@ -358,8 +358,11 @@ def _ask_conflict_policy() -> str:
         console.print(f"[{RED}]Pick r, s or o (or just press Enter for rename).[/]")
 
 
-def import_bundle_ui() -> None:
-    """Pick a bundle (newest in Download by default, or a path) and restore it."""
+def import_bundle_ui() -> list[str]:
+    """Pick a bundle (newest in Download by default, or a path) and restore it.
+
+    Returns the names actually imported (empty on cancel/error paths).
+    """
     bundles = list_bundles()
     if bundles:
         _section("Bundles in Download")
@@ -376,13 +379,13 @@ def import_bundle_ui() -> None:
     if not answer:
         if not bundles:
             console.print(f"[{RED}]No bundle to import.[/]")
-            return
+            return []
         source: Path = bundles[0]
     elif answer.isdigit():
         idx = int(answer) - 1
         if not 0 <= idx < len(bundles):
             console.print(f"[{RED}]Number out of range (1..{len(bundles)}).[/]")
-            return
+            return []
         source = bundles[idx]
     else:
         source = Path(answer).expanduser()
@@ -398,6 +401,7 @@ def import_bundle_ui() -> None:
         f"[{GREEN}]▌[/] Done: {len(result['imported'])} imported, "
         f"{len(result['skipped'])} skipped, {len(result['errors'])} error(s)"
     )
+    return list(result["imported"])
 
 
 def backup_restore_menu(active: str | None) -> str | None:
@@ -414,7 +418,13 @@ def backup_restore_menu(active: str | None) -> str | None:
             if choice == "1":
                 export_all_ui()
             elif choice == "2":
-                import_bundle_ui()
+                imported = import_bundle_ui()
+                if imported and confirm("Apply an imported profile now?"):
+                    name = select_profile_to_apply(
+                        [p for p in DB.list() if p["name"] in imported], active
+                    )
+                    if name:
+                        active = apply_profile_ui(name)
             elif choice == "3":
                 active = backup_profile_ui()
         except (DatabaseError, OSError, ValueError) as exc:

@@ -340,5 +340,41 @@ class TestRegenPruneHook(unittest.TestCase):
         prune_mock.assert_not_called()
 
 
+class TestApplyAfterImport(unittest.TestCase):
+    """TUI bundle import offers to apply a just-imported profile (default No)."""
+
+    def _run_menu(self, answers, apply_mock):
+        imported_profile = {
+            "name": "imp1", "device": "pixel_8", "android": "16", "count": 1,
+            "created": "2026-01-01T00:00:00",
+        }
+        with (
+            mock.patch.object(ui, "list_bundles", return_value=[Path("bundle.json")]),
+            mock.patch.object(
+                ui, "import_bundle",
+                return_value={"imported": ["imp1"], "skipped": [], "errors": []},
+            ),
+            mock.patch.object(ui.DB, "list", return_value=[imported_profile]),
+            mock.patch.object(ui, "apply_profile_ui", apply_mock),
+            mock.patch.object(ui, "ask_text", side_effect=answers) as ask_mock,
+        ):
+            result = ui.backup_restore_menu("prev_active")
+        return result, ask_mock
+
+    def test_decline_apply_after_import(self):
+        apply_mock = mock.Mock(return_value="imp1")
+        # submenu "2" -> bundle Enter (newest) -> policy "r" -> confirm "n" -> back "0"
+        result, _ = self._run_menu(["2", "", "r", "n", "0"], apply_mock)
+        self.assertEqual(result, "prev_active")
+        apply_mock.assert_not_called()
+
+    def test_accept_apply_after_import(self):
+        apply_mock = mock.Mock(return_value="imp1")
+        # submenu "2" -> bundle Enter -> policy "r" -> confirm "y" -> select "1" -> back "0"
+        result, _ = self._run_menu(["2", "", "r", "y", "1", "0"], apply_mock)
+        self.assertEqual(result, "imp1")
+        apply_mock.assert_called_once_with("imp1")
+
+
 if __name__ == "__main__":
     unittest.main()
