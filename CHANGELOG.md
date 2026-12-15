@@ -5,6 +5,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-16
+
+### Added
+
+- **Profile list organisation**: auto-snapshots (`autosnap_*` rollback
+  copies) are now grouped after regular profiles with a separator, and
+  the apply selection accepts filter text (name/device substring) so
+  long lists stay usable on a phone screen.
+- **Regen housekeeping**: after each successful regen only the newest 20
+  `regen_*` profiles are kept (older superseded identities pruned with a
+  printed note; override with `XPL_REGEN_KEEP`).
+- **`xpl rename <name> <new_name>`** and **`xpl duplicate <name> [new_name]`**
+  (default `<name>_copy` with numeric suffixes); both refuse to overwrite
+  an existing name and preserve settings/timestamps.
+- **Apply-after-import prompt** in the TUI Backup & Restore flow (default
+  No, scoped to just-imported profiles).
+- README badges (CI status, version, Python).
+
 ## [2.4.4] - 2026-12-16
 
 ### Fixed
