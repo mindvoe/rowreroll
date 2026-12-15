@@ -5,14 +5,34 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-15
+
 ### Added
 
 - `DEVELOPMENT_DIARY.md` — full development log and next-steps roadmap.
+- CI `install-smoke` job: executes `install.sh` end-to-end from a clean
+  clone (fresh `$HOME`, no `~/storage`, stale `.bashrc` alias seeded) and
+  exercises the alias-fallback path with a simulated pip failure.
+- `tests/test_installer.py` regression suite for the installer.
 
 ### Changed
 
 - Default Termux project path in README/`xpl alias` snippet changed from
   `$HOME/massxpl` to `$HOME/rowreroll` (parent folder renamed to match repo).
+
+### Fixed
+
+- **Termux fresh-clone install (`install.sh`)**, found by executing the
+  script in a stubbed Termux harness instead of only syntax-checking it:
+  missing `~/storage` no longer aborts the install (bundle exports already
+  fall back to `~/.xpl_profiles/exports/`); the `.bashrc` alias fallback is
+  now marker-wrapped and idempotent (previously appended a duplicate block
+  on every run); a successful pip install removes stale `~/.bashrc` alias
+  blocks — including legacy unmarked ones — instead of letting them shadow
+  the installed `xpl` binary; `pkg` is only invoked when `python3`/pip are
+  actually missing; pip retries with `--break-system-packages` for PEP 668
+  externally-managed environments; the fallback path is verified by
+  actually starting `xpl_manager` and installing `rich` when possible.
 
 ## [2.4.1] - 2026-12-15
 

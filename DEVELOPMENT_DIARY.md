@@ -209,8 +209,8 @@ its lessons were absorbed.
 
 | Item | Status |
 |---|---|
-| Version | **2.4.1** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`; releases for the last two) |
-| Tests | 79 unit tests, all passing locally and in CI (8-job matrix green) |
+| Version | **2.4.2** (tags `v2.2.1`, `v2.4.0`, `v2.4.1`, `v2.4.2`; releases for the last two+) |
+| Tests | 88 unit tests, all passing locally and in CI (8-job matrix + install-smoke green) |
 | Device-tested | Android 12 + Magisk (Termux): regen/apply/bundle/import/multi-package |
 | Auto-detection | DB path (newest `xplex-*/xlua.db`), game variants (`.website`/`.aos`) |
 | Safety nets | Auto-snapshot before apply (keep 5), bundle export to Download, scoped cache clearing |
@@ -300,3 +300,49 @@ gh release create vX.Y.Z --generate-notes
   `python3 -m xpl_manager` invocation updated in the same step.
 - Development continues in a fresh chat session from this diary as the
   handoff document; next work starts at P0 in the roadmap above.
+
+## Addendum — 2026-12-15 (P0: fresh-clone install validation, → v2.4.2)
+
+`install.sh` was finally *executed* end-to-end instead of only
+syntax-checked (`bash -n`). CI cannot be Termux, so the validation ran in
+two layers, plus one honest caveat:
+
+1. **Stubbed-Termux harness** (local, Git Bash, fake `pkg`/`python3`, fake
+   `$HOME`, clean clone in a separate folder — diary P0 setup exactly).
+   Reproduced three real failures of the old script before fixing any of
+   them: (a) no `~/storage` → exit 1 before pip was ever reached, even
+   though the app itself falls back to `~/.xpl_profiles/exports/` without
+   shared storage; (b) pip failure → alias block appended again on every
+   run; (c) pip success → a stale `.bashrc` alias stayed behind and would
+   shadow the pip-installed `xpl` binary in every new interactive shell
+   (the installer's own verify looked green because non-interactive bash
+   does not expand aliases — exactly the false confidence the P0 separate-
+   folder test was meant to catch).
+2. **Fixes in `install.sh`**: storage is a warning, not a gate; `pkg` runs
+   only when `python3`/pip are actually missing (Termux now ships pip as
+   the separate `python-pip` package — verified against
+   termux-packages' `python/build.sh`, `--without-ensurepip`); pip retries
+   with `--break-system-packages` for PEP 668 environments; the fallback
+   block is marker-wrapped (`# >>> RowRoll >>>` … `# <<< RowRoll <<<`),
+   rewritten idempotently, legacy unmarked blocks are removed too, a
+   successful pip install deletes stale blocks, and the fallback is
+   verified by actually starting `xpl_manager` (with a best-effort
+   `pip install rich`, without which the alias could never start —
+   `ui.py` imports rich at module level). `xpl alias` snippet updated to
+   the same markers; `install.sh` pinned to LF via `.gitattributes`.
+3. **CI `install-smoke` job** (Ubuntu as Termux stand-in): clean clone →
+   `bash install.sh` with fresh `$HOME` and a seeded stale alias → asserts
+   the alias is gone, then runs `xpl --help`/`devices`/`gen` from another
+   directory under `env -i`; a second step shims `python3` to fail the
+   editable install and asserts the fallback block appears exactly once
+   after two runs and that the resulting alias really runs. Behavioural
+   twins of these checks live in `tests/test_installer.py` (88 tests
+   total, 83 run + 5 bash-only on Windows dev machines).
+
+**Caveat, deliberately not papered over:** the harness proves script
+*logic* (control flow, .bashrc surgery, clean-clone pip path) but not the
+phone itself. The physical-device half of P0 — clean clone in a separate
+Termux folder, `bash install.sh`, new session, `xpl doctor` — still needs
+one run on the Android 12 + Magisk device (and ideally the APatch/Kitsune
+spot-check from the same P0 bullet). Everything CI and the harness can
+catch is now caught before a human has to find it on the phone.

@@ -42,7 +42,9 @@ identity every reroll.
 ## Install (Termux)
 
 ```bash
-# 1. Shared-storage permission (one time; approve the system dialog)
+# 1. Shared-storage permission (recommended first, one time; approve the
+#    system dialog). install.sh no longer blocks without it — bundle exports
+#    fall back to ~/.xpl_profiles/exports/ until storage is granted.
 termux-setup-storage
 
 # 2. Put this project folder somewhere stable, e.g. ~/rowreroll
@@ -81,7 +83,7 @@ this snippet.)
 Interactive menu — just run `xpl`:
 
 ```text
-▌ RowRoll  v2.4.0
+▌ RowRoll  v2.4.2
   Targets: website, aos  |  Profiles: 5  |  Active: regen_20261215_203041
 
   1  List & Apply Profile
@@ -166,7 +168,10 @@ python -m unittest discover -s tests
 ```
 
 CI (`.github/workflows/test.yml`) runs the same suite on Ubuntu and Windows
-across Python 3.10–3.13. The Windows-only sqlite backend tests are skipped
+across Python 3.10–3.13, plus an `install-smoke` job on Ubuntu that executes
+`install.sh` end-to-end from a clean clone (fresh `$HOME`, no shared storage)
+and exercises the `.bashrc` alias-fallback path with a simulated pip failure.
+The Windows-only sqlite backend tests are skipped
 on Linux and vice versa for Android-shell paths (mocked).
 
 ## License
